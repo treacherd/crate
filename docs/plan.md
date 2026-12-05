@@ -66,10 +66,14 @@ That plan is this program's job list.
 - **One copy of each track**, in one fixed layout, so a file can still be found
   by hand without the program. The layout is not for browsing; the views
   are.
-- **Identity by sound, not by name.** The key is a hash of the decoded audio,
-  as tactus training's `pilot.py` uses. On 61 pilot files it caught 30
-  copies, 12 of them retagged. A re-download, re-encode or retag is the same
-  track.
+- **Identity by sound, not by name.** The key is a hash of the audio, never
+  the tags. As built (2026-12-05) it hashes the audio as STORED -- an MP3's
+  frames, a FLAC's frames, a WAV's samples -- not the decoded sound
+  `pilot.py` hashes: the same answer on the Mac and Windows (two MP3
+  decoders may round differently), and no decoder needed. On the 61 pilot
+  files it folds the same 30 copies, 12 of them retagged. A retag keeps the
+  hash; a re-download or re-encode does not, and is joined by artist, title
+  and length (to 2 s) instead.
 - **The catalogue is one text file in git** (`tracks_data/`), one entry per
   track:
   - its file and audio id;

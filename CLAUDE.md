@@ -1,0 +1,45 @@
+# crate
+
+The DJ library tool (working name; the user may rename it). What it is for
+and how it will work: `docs/plan.md`. How to build and run: `README.md`.
+
+## Where it stands
+
+- **The plan: 2026-12-05**, with six questions for the user at its end
+  (name, where purchases land, the layout, the stick's views, `vi` and
+  `cri`-`crv`, when the `Mood/` copies go). Nothing that MOVES or WRITES a
+  file is built before those are answered.
+- **The core: BUILT 2026-12-05** on the dev-queue run, while the user was
+  away (`admin/dev_queue.toml`, cr-core). It reads only:
+  `crate scan ROOT` walks a folder, reads every file's tags, length and
+  audio identity, folds the copies into tracks, and writes the catalogue
+  (JSON) and a report of what is worth a look. `crate check`, `crate show`.
+  Its own readers (`src/tags.*`, `src/media.*`): ID3v2.2/2.3/2.4, ID3v1,
+  APE (skipped), Vorbis comments, RIFF INFO; MP3, FLAC, WAV, AIFF. M4A is
+  not read yet (none in the library copy).
+- **Checked against `tracks_data/library_index.py`** on the library copy in
+  `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
+  mood agrees on every track; tags agree, but for crate trimming each
+  artist name and NOT joining ID3v1's cut-off copy of the comment onto
+  ID3v2's (the Python does, on 20 tracks); lengths within 0.1 s. And on
+  the pilot folder `software/tactus/train/26-06/`: 61 files -> 31 tracks,
+  as the decoded-audio hash found.
+
+## Rules
+
+- **Nothing writes to an audio file, or moves one, until the user says go**
+  and TagLib is agreed (docs/plan.md). The library copy under
+  `software/tactus/train/data/tracks/` is READ ONLY in any case: tactus's
+  training reads it.
+- **A track's identity is the SHA-1 of its stored audio** (MP3 frames,
+  FLAC frames, WAV/AIFF sample data), not of the decoded sound: the same
+  answer on any machine, no decoder needed. Retagging never changes it; a
+  re-encode does, and is joined by artist + title + length (2 s) instead.
+- **The mood rule is library_index.py's**: the whole comment is one code
+  i-v; `vi` is known and no mood; a code inside longer text is only a
+  "maybe"; a mood folder answers only where the comment is silent. Change
+  both together, or neither.
+- **Raise `kReader` (src/catalogue.hpp) whenever a reader finds something
+  new**: a rescan keeps an unchanged file's old reading otherwise.
+- Catalogues and reports from runs go in `build/` (ignored), never in git,
+  until the plan's question 2 says where the real one lives.
