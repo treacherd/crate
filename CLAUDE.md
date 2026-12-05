@@ -17,6 +17,10 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   Its own readers (`src/tags.*`, `src/media.*`): ID3v2.2/2.3/2.4, ID3v1,
   APE (skipped), Vorbis comments, RIFF INFO; MP3, FLAC, WAV, AIFF. M4A is
   not read yet (none in the library copy).
+- **The window: BUILT 2026-12-05** (cr-window), read-only: LIBRARY (the
+  tracks by view, a sortable table, the chosen track) and CHECKS; drop a
+  folder to read it, `rescan` to read changes. Seen in `--shot` only; the
+  Windows zip (`tools/make_dist.sh`) has never run on the laptop.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -43,3 +47,9 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   new**: a rescan keeps an unchanged file's old reading otherwise.
 - Catalogues and reports from runs go in `build/` (ignored), never in git,
   until the plan's question 2 says where the real one lives.
+- **See the window with `--shot`**: `build/crate window build/library.json
+  --shot build/shots` (scan the library copy into `build/library.json`
+  first), then read the PNGs. The window follows
+  `../precession/app/DESIGN.md` with `../shared/look/kit.hpp`, as scenelab's
+  does; its entry is in DESIGN.md's Applied. After a change, rebuild the
+  zip (`tools/make_dist.sh`): the library is on the Windows laptop.

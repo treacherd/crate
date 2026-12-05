@@ -2,20 +2,56 @@
 // files and writes a catalogue and a report, never an audio file.
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
 
+#include <vector>
+
 #include "catalogue.hpp"
 #include "checks.hpp"
+#ifdef CRATE_WINDOW
+#include "../../precession/core/src/trekk_root.hpp"  // exe_path
+#include "window.hpp"
+#endif
+#ifdef _WIN32
+#include <windows.h>  // before shellapi.h, which needs its types
+#include <shellapi.h>
+#endif
 
 namespace {
+
+// the arguments as UTF-8: Windows hands main() its arguments in the local
+// code page, which loses any character outside it (an accent in an
+// artist's folder), so read them again as UTF-16
+std::vector<std::string> utf8_args(int argc, char** argv) {
+  std::vector<std::string> out;
+#ifdef _WIN32
+  (void)argc, (void)argv;
+  int n = 0;
+  LPWSTR* w = CommandLineToArgvW(GetCommandLineW(), &n);
+  for (int i = 0; w && i < n; ++i) {
+    const int k = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string s(k > 0 ? static_cast<size_t>(k) - 1 : 0, '\0');
+    if (k > 1) WideCharToMultiByte(CP_UTF8, 0, w[i], -1, s.data(), k, nullptr, nullptr);
+    out.push_back(s);
+  }
+  if (w) LocalFree(w);
+#else
+  for (int i = 0; i < argc; ++i) out.push_back(argv[i]);
+#endif
+  return out;
+}
 
 void usage() {
   std::fprintf(stderr,
                "usage: crate scan ROOT [--catalogue FILE] [--report FILE] [--threads N]\n"
                "       crate check CATALOGUE [--report FILE]\n"
                "       crate show FILE\n"
+#ifdef CRATE_WINDOW
+               "       crate [window] [CATALOGUE] [--shot DIR] [--size WxH]\n"
+#endif
                "\n"
                "scan: reads every audio file under ROOT (tags, length, the audio's identity),\n"
                "folds the copies into tracks, and writes the catalogue (default crate.json here)\n"
@@ -23,6 +59,10 @@ void usage() {
                "catalogue, only files whose size or time changed are read again.\n"
                "check: the report again, from a catalogue.\n"
                "show: what crate reads from one file.\n"
+#ifdef CRATE_WINDOW
+               "window (or no command): the catalogue in a window (crate.json beside the program if\n"
+               "none is named; drop a library's folder on it to read one). --shot DIR: PNGs of it.\n"
+#endif
                "Nothing is ever written to an audio file.\n");
 }
 
@@ -59,18 +99,40 @@ int show(const std::string& path) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 3) {
+  const std::vector<std::string> a = utf8_args(argc, argv);
+#ifdef CRATE_WINDOW
+  if (a.size() < 2 || a[1] == "window" || (a[1].size() > 5 && a[1].substr(a[1].size() - 5) == ".json")) {
+    // the catalogue beside the program unless one is named: a double-click
+    // on Windows starts it wherever the shortcut says
+    std::string catalogue = (trekk::exe_path().parent_path() / "crate.json").u8string(), shot;
+    int w = 1280, h = 800;
+    for (size_t i = a.size() > 1 && a[1] == "window" ? 2 : 1; i < a.size(); ++i) {
+      if (a[i] == "--shot" && i + 1 < a.size()) shot = a[++i];
+      else if (a[i] == "--size" && i + 1 < a.size()) {
+        if (std::sscanf(a[++i].c_str(), "%dx%d", &w, &h) != 2 || w < 640 || h < 400) {
+          usage();
+          return 2;
+        }
+      } else if (a[i][0] != '-') catalogue = a[i];
+      else {
+        usage();
+        return 2;
+      }
+    }
+    return shot.empty() ? crate::run_window(catalogue) : crate::run_shot(catalogue, shot, w, h);
+  }
+#endif
+  if (a.size() < 3) {
     usage();
     return 2;
   }
-  const std::string cmd = argv[1], target = argv[2];
+  const std::string cmd = a[1], target = a[2];
   std::string catalogue = "crate.json", report;
   int threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
-  for (int i = 3; i < argc; ++i) {
-    const std::string a = argv[i];
-    if (a == "--catalogue" && i + 1 < argc) catalogue = argv[++i];
-    else if (a == "--report" && i + 1 < argc) report = argv[++i];
-    else if (a == "--threads" && i + 1 < argc) threads = std::max(1, std::atoi(argv[++i]));
+  for (size_t i = 3; i < a.size(); ++i) {
+    if (a[i] == "--catalogue" && i + 1 < a.size()) catalogue = a[++i];
+    else if (a[i] == "--report" && i + 1 < a.size()) report = a[++i];
+    else if (a[i] == "--threads" && i + 1 < a.size()) threads = std::max(1, std::atoi(a[++i].c_str()));
     else {
       usage();
       return 2;
@@ -91,7 +153,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   crate::Catalogue previous;
-  const bool have = std::ifstream(catalogue).good() && crate::load(catalogue, previous, err);
+  const bool have = std::ifstream(std::filesystem::u8path(catalogue)).good() && crate::load(catalogue, previous, err);
   if (!have && !err.empty()) std::fprintf(stderr, "crate: %s -- reading every file\n", err.c_str());
   const crate::Catalogue c = crate::scan(target, have ? &previous : nullptr, threads, [](size_t d, size_t n) {
     std::fprintf(stderr, "\rcrate: read %zu of %zu", d, n);

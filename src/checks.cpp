@@ -18,9 +18,22 @@ std::string pct(size_t a, size_t b) { return b ? std::to_string(a * 100 / b) + "
 
 }  // namespace
 
+const Kind kKinds[] = {
+    {"unreadable", "unreadable", "Files crate could not read as audio: why is beside each."},
+    {"copies", "filed twice", "The same audio filed more than once outside the mood folders (a mood-folder copy is the stick's, and no finding)."},
+    {"same-track", "bought twice", "One track in different audio files -- a re-download or a re-encode, the same artist, title and length: keep one."},
+    {"mood-disagrees", "mood disagrees", "The comment's mood and the mood folder the track is filed under disagree. The comment wins in the catalogue."},
+    {"mood-in-album", "mood as album", "A mood code where the release belongs: in the album tag, or as the name of the album's folder."},
+    {"mood-maybe", "mood maybe", "A mood code inside a longer comment: not used, since the whole comment must be the code."},
+    {"untagged", "untagged", "No artist or no title: the track cannot be matched to another copy by name."},
+    {"no-mood", "no mood", "Neither the comment nor a mood folder gives a mood."},
+    {"artists-joined", "artists joined", "Several artists in one artist tag, as the shops write them: split in the catalogue, the file left as it is."}};
+const size_t kKindCount = sizeof kKinds / sizeof *kKinds;
+
 Report check(const Catalogue& c) {
   Report r;
-  auto add = [&](const std::string& k, const std::string& w) { r.findings.push_back({k, w}); };
+  long ti = -1;  // the track being checked
+  auto add = [&](const std::string& k, const std::string& w) { r.findings.push_back({k, w, ti}); };
 
   size_t unreadable = 0;
   for (const FileRec& f : c.files)
@@ -30,6 +43,7 @@ Report check(const Catalogue& c) {
   size_t bpm = 0, key = 0, label = 0;
   std::map<std::string, size_t> moods;
   for (const Track& t : c.tracks) {
+    ++ti;
     const Tags& g = c.tags(t);
     both += t.filed && t.in_mood;
     mood_only += !t.filed;
@@ -91,23 +105,14 @@ Report check(const Catalogue& c) {
   for (auto& m : moods) s += " " + m.first + " " + std::to_string(m.second);
   s += "\n- tags: BPM " + pct(bpm, n) + ", key " + pct(key, n) + ", label " + pct(label, n) + "\n";
 
-  static const char* order[][2] = {
-      {"unreadable", "Files crate could not read"},
-      {"copies", "The same audio filed more than once (not counting mood-folder copies)"},
-      {"same-track", "One track in different audio files (a re-download or a re-encode): keep one"},
-      {"mood-disagrees", "The comment's mood and the mood folder disagree"},
-      {"mood-in-album", "A mood code where the release belongs"},
-      {"mood-maybe", "A mood code inside a longer comment (not used)"},
-      {"untagged", "No artist or title"},
-      {"no-mood", "No mood"},
-      {"artists-joined", "Several artists in one artist tag (split in the catalogue)"}};
-  for (auto& o : order) {
+  for (size_t k = 0; k < kKindCount; ++k) {
+    const Kind& o = kKinds[k];
     std::vector<const Finding*> fs;
     for (const Finding& f : r.findings)
-      if (f.kind == o[0]) fs.push_back(&f);
+      if (f.kind == o.id) fs.push_back(&f);
     if (fs.empty()) continue;
-    s += "\n## " + std::string(o[1]) + " (" + std::to_string(fs.size()) + ")\n\n";
-    const size_t show = std::string(o[0]) == "artists-joined" || std::string(o[0]) == "no-mood" ? 20 : 200;
+    s += "\n## " + std::string(o.name) + " (" + std::to_string(fs.size()) + ")\n\n" + o.about + "\n\n";
+    const size_t show = std::string(o.id) == "artists-joined" || std::string(o.id) == "no-mood" ? 20 : 200;
     for (size_t i = 0; i < fs.size() && i < show; ++i) s += "- " + fs[i]->what + "\n";
     if (fs.size() > show) s += "- ... and " + std::to_string(fs.size() - show) + " more\n";
   }

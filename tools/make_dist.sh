@@ -1,0 +1,38 @@
+#!/bin/bash
+# tools/make_dist.sh -- crate for the Windows laptop, where the library is,
+# built on the Mac (as scenelab's):
+#
+#   dist/crate-windows/       crate.exe (mingw-w64, static: no DLLs but
+#                             Windows' own), fonts/, README.txt
+#   dist/crate-windows.zip    the same, to copy over
+#
+# Builds the Mac's too, first, so both are always from the same source.
+# Needs the two build folders configured (README.md, "Build").
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+dist="$here/dist"
+
+cmake --build "$here/build" -j8 >/dev/null
+cmake --build "$here/build-win" -j8 >/dev/null
+
+win="$dist/crate-windows"
+rm -rf "$win" "$dist/crate-windows.zip"
+mkdir -p "$win/fonts"
+x86_64-w64-mingw32-strip -o "$win/crate.exe" "$here/build-win/crate.exe"
+cp "$here/../precession/app/third_party/fonts/"*.ttf "$win/fonts/"
+printf '%s\r\n' \
+  "crate: the DJ library, read -- every track once, its copies folded, its moods, months and shelves as views." \
+  "It READS only: it writes its catalogue (crate.json) and never touches an audio file." \
+  "" \
+  "Double-click crate.exe (Windows asks once for an unsigned program: More info, then Run anyway)." \
+  "Drop the library's folder (tracks) on the window: it reads every file and keeps the catalogue in" \
+  "crate.json beside the program. Next time it opens with it; rescan reads only what changed." \
+  "" \
+  "  LIBRARY   the tracks by mood, month or shelf; click a column to sort, type in filter to narrow" \
+  "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder..." \
+  "" \
+  "Every heading explains itself on hover. From a console:" \
+  "  crate scan FOLDER --report report.md     the catalogue and a report, no window" \
+  "  crate show FILE                          what crate reads from one file" > "$win/README.txt"
+(cd "$dist" && zip -qr crate-windows.zip crate-windows)
+echo "built: $dist/crate-windows.zip ($(du -h "$dist/crate-windows.zip" | cut -f1))"

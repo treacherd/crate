@@ -3,6 +3,7 @@
 // WAV with RIFF INFO, FLAC with Vorbis comments.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -49,8 +50,9 @@ struct F {
   Bytes data;
 };
 inline Bytes text(uint8_t enc, const std::string& s) {
-  Bytes b = {enc};
-  add(b, s);
+  Bytes b(s.size() + 1);  // sized first: GCC's -Warray-bounds misreads an insert into {enc}
+  b[0] = enc;
+  std::copy(s.begin(), s.end(), b.begin() + 1);
   return b;
 }
 inline Bytes utf16(const std::string& ascii_or_latin1) {  // with a BOM, little-endian

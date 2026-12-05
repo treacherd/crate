@@ -24,6 +24,27 @@ crate check CATALOGUE [--report FILE]
 crate show FILE
 ```
 
+With no command, or `crate window [CATALOGUE]`, it opens a **window** over the
+catalogue (`crate.json` beside the program unless one is named): drop the
+library's folder on it to read it. LIBRARY shows the tracks by a view -- all,
+by mood, by month, by shelf -- sorted by any column and narrowed by the
+filter, the chosen track's tags, copies and findings under the table. CHECKS
+shows the report's findings by kind. `--shot DIR` draws it into PNGs instead,
+every theme (how it is seen from a session with no screen).
+
+### Build
+
+```
+cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
+# Windows, cross-built on the Mac (mingw-w64, as precession's and scenelab's):
+cmake -S software/crate -B software/crate/build-win \
+      -DCMAKE_TOOLCHAIN_FILE=../precession/core/cmake/mingw-w64.cmake
+software/crate/tools/make_dist.sh     # both, then dist/crate-windows.zip
+```
+
+`-DCRATE_WINDOW=OFF` builds the command alone, with no window and no
+third-party code.
+
 `scan` reads every audio file under ROOT -- its tags, its length, and its
 **identity**, the SHA-1 of its stored audio, which retagging never changes --
 folds the copies into tracks (the same audio, or the same artist, title and

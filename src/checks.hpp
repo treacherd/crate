@@ -13,8 +13,18 @@ namespace crate {
 
 struct Finding {
   std::string kind;     // "unreadable", "copies", "same-track", "mood-disagrees" ...
-  std::string what;     // one line: the track or file, and what is the matter
+  std::string what;     // the track or file, and what is the matter (a first line, then any detail)
+  long track = -1;      // into Catalogue::tracks; -1 for a file that made no track
 };
+
+// the kinds, in the report's order: an id, a short name, what it means
+struct Kind {
+  const char* id;
+  const char* name;
+  const char* about;
+};
+extern const Kind kKinds[];
+extern const size_t kKindCount;
 
 struct Report {
   std::vector<Finding> findings;

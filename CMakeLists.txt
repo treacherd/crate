@@ -10,17 +10,18 @@
 # (src/media.*), so it needs no third-party code. Writing tags waits on
 # TagLib, the user's call (docs/plan.md).
 cmake_minimum_required(VERSION 3.16)
-project(crate CXX)
+project(crate C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
+# warnings for crate's own code only, not the third-party code the window takes
 if(MSVC)
-  add_compile_options(/W4 /utf-8)
+  set(CRATE_WARNINGS /W4 /utf-8)
 else()
-  add_compile_options(-Wall -Wextra)
+  set(CRATE_WARNINGS -Wall -Wextra)
 endif()
 
 add_library(crate_core STATIC
@@ -38,9 +39,47 @@ target_link_libraries(crate_core PUBLIC Threads::Threads)
 add_executable(crate src/main.cpp)
 target_link_libraries(crate PRIVATE crate_core)
 
+# ── the window (src/app.*, src/window.*): on by default; off, crate is the
+#    command alone. Its third-party code is precession's copy and the look
+#    is software/shared/look, as scenelab takes them ──
+option(CRATE_WINDOW "build crate's window" ON)
+if(CRATE_WINDOW)
+  set(LOOK ${CMAKE_CURRENT_SOURCE_DIR}/../shared/look)
+  set(THIRD ${CMAKE_CURRENT_SOURCE_DIR}/../precession/app/third_party)
+  set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+  add_subdirectory(${THIRD}/glfw-3.4 glfw EXCLUDE_FROM_ALL)
+  set(IMGUI ${THIRD}/imgui-1.91.5)
+  add_library(crate_imgui STATIC
+    ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
+    ${IMGUI}/backends/imgui_impl_glfw.cpp ${IMGUI}/backends/imgui_impl_opengl3.cpp)
+  target_include_directories(crate_imgui SYSTEM PUBLIC ${IMGUI} ${IMGUI}/backends)
+  find_package(OpenGL REQUIRED)
+  target_link_libraries(crate_imgui PUBLIC glfw OpenGL::GL)
+  target_sources(crate PRIVATE src/app.cpp src/window.cpp ${LOOK}/themes.cpp ${LOOK}/kit.cpp ${LOOK}/softraster.cpp)
+  target_include_directories(crate PRIVATE ${LOOK})
+  target_include_directories(crate SYSTEM PRIVATE ${THIRD}/stb)
+  target_link_libraries(crate PRIVATE crate_imgui)
+  target_compile_definitions(crate PRIVATE CRATE_WINDOW GUI_FONT_DIR="${THIRD}/fonts/")
+  if(APPLE)
+    target_compile_definitions(crate PRIVATE GL_SILENCE_DEPRECATION)
+    target_compile_definitions(crate_imgui PRIVATE GL_SILENCE_DEPRECATION)
+  endif()
+endif()
+if(WIN32)
+  # shell32: the command line as UTF-16
+  target_link_libraries(crate PRIVATE shell32)
+  target_compile_definitions(crate PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+endif()
+
 enable_testing()
 foreach(t test_media test_catalogue)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE crate_core)
   add_test(NAME ${t} COMMAND ${t})
+  target_compile_options(${t} PRIVATE ${CRATE_WARNINGS})
 endforeach()
+target_compile_options(crate_core PRIVATE ${CRATE_WARNINGS})
+target_compile_options(crate PRIVATE ${CRATE_WARNINGS})
