@@ -1,7 +1,9 @@
 // app.hpp -- crate's window, drawn with ImGui on the suite's look
 // (software/shared/look, the rules in software/precession/app/DESIGN.md).
 // Read-only, as the core is: it shows the catalogue and the checks, and the
-// one thing it writes is the catalogue, when a rescan is asked for.
+// one thing it writes is the catalogue -- after a rescan, and as tempos are
+// measured (tactus, tempo.hpp), which it does in the background for every
+// track not yet measured.
 //
 // Two tabs. LIBRARY: the tracks by a view -- all, by mood, by month, by
 // shelf -- a group of the view chosen in the column, the group's tracks in a
@@ -17,7 +19,9 @@
 #include <atomic>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "catalogue.hpp"
@@ -29,6 +33,7 @@ namespace crate {
 
 class App {
  public:
+  ~App();   // stops a tempo measurement within a block of audio
   std::string path;       // the catalogue's file
   Catalogue cat;
   Report report;
@@ -49,7 +54,12 @@ class App {
   // background; pump() takes the result and saves it to `path`
   void rescan(const std::string& root);
   bool scanning() const { return job_.valid(); }
-  // a frame's housekeeping: a scan finished
+  // the tempos of the tracks not yet measured, in the background (all but
+  // one of the cores); each lands in the catalogue as it comes, saved every
+  // few seconds. The window starts it on opening and after each rescan
+  void measure();
+  bool measuring() const { return tempo_job_.valid(); }
+  // a frame's housekeeping: a scan finished, tempos measured
   void pump();
   void draw(float scale);
 
@@ -62,6 +72,7 @@ class App {
   void draw_library(const Theme& t, float scale);
   void draw_checks(const Theme& t, float scale);
   void draw_track(const Theme& t, float scale, float h);
+  void draw_bpm(const Theme& t, const Track& tr);
   void draw_list(const Theme& t, float scale, const std::vector<std::pair<std::string, size_t>>& items,
                  const std::string& chosen, const std::vector<std::string>& tips, int& clicked);
   std::string group_of(const Track& tr) const;
@@ -77,6 +88,19 @@ class App {
   std::future<Catalogue> job_;
   std::shared_ptr<std::atomic<size_t>> done_, total_;
   std::string scan_root_;
+
+  // the tempo measurement: its results, by audio, handed over under the lock
+  struct Measure {
+    std::mutex lock;
+    std::vector<std::pair<std::string, Tempo>> results;
+    std::atomic<size_t> done{0}, total{0};
+    std::atomic<bool> stop{false};
+  };
+  std::shared_ptr<Measure> measure_;
+  std::future<void> tempo_job_;
+  double saved_at_ = 0;    // when measured tempos were last saved
+  bool unsaved_ = false;
+  void take_tempos(bool finished);
 };
 
 }  // namespace crate

@@ -54,12 +54,13 @@ int run_window(const std::string& catalogue) {
   App app;
   g_app = &app;
   if (!app.open(catalogue)) std::fprintf(stderr, "crate: %s\n", app.error.c_str());
+  app.measure();  // the tempos of tracks not yet measured, in the background
   glfwSetDropCallback(win, [](GLFWwindow*, int n, const char** paths) {
     if (n <= 0 || !g_app) return;
     const std::filesystem::path p = std::filesystem::u8path(paths[0]);
     std::error_code ec;
     if (std::filesystem::is_directory(p, ec)) g_app->rescan(paths[0]);  // a library's folder: read it
-    else if (p.extension() == ".json") g_app->open(paths[0]);           // another catalogue
+    else if (p.extension() == ".json" && g_app->open(paths[0])) g_app->measure();  // another catalogue
   });
 
   ImGui::CreateContext();

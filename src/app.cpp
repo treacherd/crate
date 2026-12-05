@@ -2,6 +2,7 @@
 #include "app.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -58,7 +59,17 @@ const char* kViews[] = {"all", "mood", "month", "shelf"};
 
 // ── the catalogue ────────────────────────────────────────────────────────
 
+App::~App() {
+  if (measure_) measure_->stop = true;  // the job's future then waits a block of audio at most
+}
+
 bool App::open(const std::string& catalogue) {
+  if (measuring()) {  // another catalogue's tempos: stopped, not merged into this one
+    measure_->stop = true;
+    tempo_job_.wait();
+    tempo_job_ = std::future<void>();
+    measure_.reset();
+  }
   path = catalogue;
   error.clear();
   std::error_code ec;
@@ -99,7 +110,84 @@ void App::rescan(const std::string& root) {
   });
 }
 
+void App::measure() {
+  if (measuring() || !have_tempo() || cat.root.empty()) return;
+  std::vector<std::pair<std::string, std::string>> todo;  // audio, file
+  const std::filesystem::path base = std::filesystem::u8path(cat.root);
+  for (const Track& tr : cat.tracks) {
+    const FileRec& f = cat.files[tr.lead];
+    if (f.tempo.by == kTempoBy || f.media.audio.empty()) continue;
+    todo.emplace_back(f.media.audio, (base / std::filesystem::u8path(f.path)).u8string());
+  }
+  if (todo.empty()) return;
+  measure_ = std::make_shared<Measure>();
+  measure_->total = todo.size();
+  auto m = measure_;
+  // all but one core: the window stays quick
+  const int threads = std::max(1, static_cast<int>(std::thread::hardware_concurrency()) - 1);
+  tempo_job_ = std::async(std::launch::async, [m, todo = std::move(todo), threads] {
+    std::atomic<size_t> next{0};
+    auto work = [&] {
+      for (size_t k; !m->stop && (k = next++) < todo.size();) {
+        Tempo t;
+        std::string err;
+        if (!measure_tempo(todo[k].second, t, err, &m->stop)) {
+          if (m->stop) return;
+          t = Tempo();  // cannot be decoded: no tempo, and not tried again
+          t.by = kTempoBy;
+        }
+        {
+          std::lock_guard<std::mutex> l(m->lock);
+          m->results.emplace_back(todo[k].first, t);
+        }
+        ++m->done;
+      }
+    };
+    std::vector<std::thread> pool;
+    for (int i = 1; i < threads; ++i) pool.emplace_back(work);
+    work();
+    for (auto& th : pool) th.join();
+  });
+}
+
+// the tempos measured since the last frame, into every file with that audio;
+// the catalogue saved (and the tracks and checks made again) every few
+// seconds, and at the end
+void App::take_tempos(bool finished) {
+  std::vector<std::pair<std::string, Tempo>> got;
+  {
+    std::lock_guard<std::mutex> l(measure_->lock);
+    got.swap(measure_->results);
+  }
+  if (!got.empty()) {
+    const std::map<std::string, Tempo> by(got.begin(), got.end());
+    for (FileRec& f : cat.files) {
+      auto it = by.find(f.media.audio);
+      if (it != by.end()) f.tempo = it->second;
+    }
+    unsaved_ = true;
+  }
+  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  if (unsaved_ && (finished || now - saved_at_ > 5.0)) {
+    fold(cat);  // the same tracks in the same order: the selection stands
+    std::string err;
+    if (!save(path, cat, err)) error = err;
+    saved_at_ = now;
+    unsaved_ = false;
+    loaded();
+  }
+}
+
 void App::pump() {
+  if (measuring()) {
+    const bool finished = tempo_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    take_tempos(finished);
+    if (finished) {
+      tempo_job_.get();
+      measure_.reset();
+      measure();  // tracks a rescan brought in meanwhile
+    }
+  }
   if (!job_.valid() || job_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
   Catalogue c = job_.get();
   if (c.files.empty()) {
@@ -111,6 +199,7 @@ void App::pump() {
   cat = std::move(c);
   selected = -1;
   loaded();
+  measure();
 }
 
 // ── the views ────────────────────────────────────────────────────────────
@@ -191,7 +280,7 @@ void App::make_rows(int col, bool asc) {
   };
   auto value = [&](const Track& tr) -> double {
     switch (col) {
-      case 3: return number(cat.tags(tr).bpm);
+      case 3: return cat.tags(tr).bpm.empty() ? tr.tempo.bpm : number(cat.tags(tr).bpm);
       case 5: return mood_rank(tr.mood);
       case 7: return cat.media(tr).seconds;
       case 8: return cat.media(tr).kbps;
@@ -213,6 +302,25 @@ void App::make_rows(int col, bool asc) {
 }
 
 // ── drawing ──────────────────────────────────────────────────────────────
+
+// the BPM column: the tag; tactus's tempo, dim, where there is no tag; the
+// tag hot where it and a steady tempo differ by more than 1 bpm
+void App::draw_bpm(const Theme& t, const Track& tr) {
+  const Tags& g = cat.tags(tr);
+  const bool steady = tr.tempo.bpm > 0 && tr.tempo.steady >= kSteadyEnough;
+  char b[32];
+  std::snprintf(b, sizeof b, "%.2f", tr.tempo.bpm);
+  if (g.bpm.empty()) {
+    if (!steady) return;
+    mono(t, b, t.dim);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("No BPM tag: the tempo tactus counts through the track");
+    return;
+  }
+  const bool off = steady && std::fabs(number(g.bpm) - tr.tempo.bpm) > 1.0;
+  mono(t, g.bpm.c_str(), off ? t.hot : t.text);
+  if (off && ImGui::IsItemHovered())
+    ImGui::SetTooltip("The tag says %s; tactus counts %s through the track", g.bpm.c_str(), b);
+}
 
 void App::draw_list(const Theme& t, float scale, const std::vector<std::pair<std::string, size_t>>& items,
                     const std::string& chosen, const std::vector<std::string>& tips, int& clicked) {
@@ -309,6 +417,15 @@ void App::draw_bar(const Theme& t, float scale) {
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("Read the folder again: new, changed and gone files. Files unchanged since the last read "
                         "are taken from the catalogue. Writes the catalogue only, never an audio file.");
+  }
+  if (measuring()) {
+    ImGui::SameLine(0, g.gap * 3);
+    std::snprintf(b, sizeof b, "tempo %zu of %zu", measure_->done.load(), measure_->total.load());
+    mono(t, b, t.dim);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("tactus is counting each track's tempo through the whole track, a few at a time; each "
+                        "lands in the table as it comes, and the catalogue is saved as it goes. Only new tracks "
+                        "are measured next time.");
   }
   if (!error.empty()) {
     ImGui::SameLine(0, g.gap * 2);
@@ -434,7 +551,7 @@ void App::draw_library(const Theme& t, float scale) {
           ImGui::TableSetColumnIndex(2);
           ImGui::TextColored(v4(t.dim), "%s", tg.label.c_str());
           ImGui::TableSetColumnIndex(3);
-          mono(t, tg.bpm.c_str(), t.text);
+          draw_bpm(t, tr);
           ImGui::TableSetColumnIndex(4);
           mono(t, tg.key.c_str(), t.text);
           ImGui::TableSetColumnIndex(5);
@@ -563,7 +680,20 @@ void App::draw_track(const Theme& t, float scale, float h) {
     row(top.x, "label", tg.label);
     row(top.x, "genre", tg.genre);
     row(top.x, "date", tg.date);
-    row(top.x, "bpm", tg.bpm, true);
+    row(top.x, "bpm", tg.bpm.empty() ? "-" : tg.bpm, true);
+    std::string tempo = tr.tempo.by == 0  ? (have_tempo() ? "not measured yet" : "-")
+                        : tr.tempo.bpm <= 0 ? "no steady beat"
+                                            : "";
+    if (tempo.empty()) {
+      char tb[64];
+      std::snprintf(tb, sizeof tb, "%.2f  steady %.0f%%", tr.tempo.bpm, tr.tempo.steady * 100);
+      tempo = tb;
+    }
+    row(top.x, "tempo", tempo, true, tr.tempo.bpm > 0 && tr.tempo.steady >= kSteadyEnough ? t.text : t.dim);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("The tempo tactus counts through the whole track: the median of the beat it held, and how "
+                        "much of the track it held steady (at least 8 beats in a row). Under half: not trusted, and "
+                        "not set against the BPM tag.");
     row(top.x, "key", tg.key, true);
     row(top.x, "comment", tr.comment);
 

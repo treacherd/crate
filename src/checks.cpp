@@ -2,6 +2,9 @@
 #include "checks.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
 
@@ -16,6 +19,19 @@ std::string name(const Catalogue& c, const Track& t) {
 
 std::string pct(size_t a, size_t b) { return b ? std::to_string(a * 100 / b) + "%" : "-"; }
 
+// a tag's BPM as a number ("126", "125.98", "126 BPM"); 0 if there is none
+double bpm_of(const std::string& s) {
+  char* end = nullptr;
+  const double v = std::strtod(s.c_str(), &end);
+  return end != s.c_str() && v > 0 ? v : 0;
+}
+
+std::string fixed(double v, int places) {
+  char b[32];
+  std::snprintf(b, sizeof b, "%.*f", places, v);
+  return b;
+}
+
 }  // namespace
 
 const Kind kKinds[] = {
@@ -27,7 +43,9 @@ const Kind kKinds[] = {
     {"mood-maybe", "mood maybe", "A mood code inside a longer comment: not used, since the whole comment must be the code."},
     {"untagged", "untagged", "No artist or no title: the track cannot be matched to another copy by name."},
     {"no-mood", "no mood", "Neither the comment nor a mood folder gives a mood."},
-    {"artists-joined", "artists joined", "Several artists in one artist tag, as the shops write them: split in the catalogue, the file left as it is."}};
+    {"artists-joined", "artists joined", "Several artists in one artist tag, as the shops write them: split in the catalogue, the file left as it is."},
+    {"bpm-off", "BPM off", "The BPM tag and the tempo tactus counts through the track differ by more than 1 bpm -- or the tag is double or half of it. Only tempos tactus held steady through half the track or more."},
+    {"no-bpm", "no BPM", "No BPM tag; the tempo tactus counts is beside it, to fill it in with."}};
 const size_t kKindCount = sizeof kKinds / sizeof *kKinds;
 
 Report check(const Catalogue& c) {
@@ -41,6 +59,7 @@ Report check(const Catalogue& c) {
 
   size_t both = 0, mood_only = 0, filed_only = 0, with_mood = 0, from_comment = 0, from_folder = 0;
   size_t bpm = 0, key = 0, label = 0;
+  size_t measured = 0, steady = 0, compared = 0, agree = 0;
   std::map<std::string, size_t> moods;
   for (const Track& t : c.tracks) {
     ++ti;
@@ -91,6 +110,22 @@ Report check(const Catalogue& c) {
     }
     if (g.artist.empty() || g.title.empty()) add("untagged", c.files[t.lead].path + ": no " + (g.artist.empty() ? "artist" : "title"));
     if (t.artists.size() > 1) add("artists-joined", name(c, t) + " -> " + std::to_string(t.artists.size()) + " artists");
+    // the BPM tag against the tempo tactus counts, where it held one
+    measured += t.tempo.by != 0;
+    if (t.tempo.bpm > 0 && t.tempo.steady >= kSteadyEnough) {
+      ++steady;
+      const double tag = bpm_of(g.bpm), m = t.tempo.bpm;
+      const std::string counted = "tactus counts " + fixed(m, 2) + " (steady " + pct(static_cast<size_t>(t.tempo.steady * 100), 100) + ")";
+      if (tag <= 0) {
+        add("no-bpm", name(c, t) + ": " + counted);
+      } else {
+        ++compared;
+        if (std::fabs(tag - m) <= 1.0) ++agree;
+        else if (std::fabs(tag - 2 * m) <= 2.0) add("bpm-off", name(c, t) + ": the tag " + g.bpm + " is double: " + counted);
+        else if (std::fabs(2 * tag - m) <= 2.0) add("bpm-off", name(c, t) + ": the tag " + g.bpm + " is half: " + counted);
+        else add("bpm-off", name(c, t) + ": the tag " + g.bpm + ", " + counted);
+      }
+    }
   }
 
   const size_t n = c.tracks.size();
@@ -104,6 +139,10 @@ Report check(const Catalogue& c) {
        std::to_string(from_comment) + ", from the folder " + std::to_string(from_folder) + "):";
   for (auto& m : moods) s += " " + m.first + " " + std::to_string(m.second);
   s += "\n- tags: BPM " + pct(bpm, n) + ", key " + pct(key, n) + ", label " + pct(label, n) + "\n";
+  if (measured)
+    s += "- tempo (tactus): " + std::to_string(measured) + " tracks measured, " + std::to_string(steady) +
+         " held steady; of those with a BPM tag, " + std::to_string(agree) + " of " + std::to_string(compared) +
+         " agree within 1 bpm\n";
 
   for (size_t k = 0; k < kKindCount; ++k) {
     const Kind& o = kKinds[k];

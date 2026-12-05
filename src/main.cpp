@@ -1,5 +1,6 @@
 // main.cpp -- the crate command (docs/plan.md). Read-only: it reads audio
 // files and writes a catalogue and a report, never an audio file.
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -48,6 +49,7 @@ void usage() {
   std::fprintf(stderr,
                "usage: crate scan ROOT [--catalogue FILE] [--report FILE] [--threads N]\n"
                "       crate check CATALOGUE [--report FILE]\n"
+               "       crate tempo CATALOGUE [--again] [--threads N] [--report FILE]\n"
                "       crate show FILE\n"
 #ifdef CRATE_WINDOW
                "       crate [window] [CATALOGUE] [--shot DIR] [--size WxH]\n"
@@ -58,7 +60,10 @@ void usage() {
                "and a report of what is worth a look (default: printed). With an existing\n"
                "catalogue, only files whose size or time changed are read again.\n"
                "check: the report again, from a catalogue.\n"
-               "show: what crate reads from one file.\n"
+               "tempo: each track's tempo, counted by tactus through the whole track, for the\n"
+               "tracks not yet measured (--again: all); saved into the catalogue as it goes, then\n"
+               "the report, whose checks set the BPM tags against it.\n"
+               "show: what crate reads from one file, and its tempo.\n"
 #ifdef CRATE_WINDOW
                "window (or no command): the catalogue in a window (crate.json beside the program if\n"
                "none is named; drop a library's folder on it to read one). --shot DIR: PNGs of it.\n"
@@ -93,7 +98,51 @@ int show(const std::string& path) {
   for (const char* k : crate::Tags::kFields)
     if (!m.tags.field(k)->empty()) std::printf("    %-12s %s\n", k, m.tags.field(k)->c_str());
   for (auto& kv : m.tags.extra) std::printf("    %-12s %s\n", kv.first.c_str(), kv.second.c_str());
+  if (ok && crate::have_tempo()) {
+    crate::Tempo t;
+    std::string err;
+    if (!crate::measure_tempo(path, t, err)) std::printf("  tempo: %s\n", err.c_str());
+    else if (t.bpm <= 0) std::printf("  tempo: no steady beat\n");
+    else std::printf("  tempo %.2f bpm, steady through %.0f%% of it\n", t.bpm, t.steady * 100);
+  }
   return ok ? 0 : 1;
+}
+
+// the tempos, measured a batch at a time and saved after each, so a long
+// first run that is stopped keeps what it measured
+int tempo(const std::string& catalogue, int threads, bool again, const std::string& report) {
+  crate::Catalogue c;
+  std::string err;
+  if (!crate::load(catalogue, c, err)) {
+    std::fprintf(stderr, "crate: %s\n", err.c_str());
+    return 1;
+  }
+  if (!crate::have_tempo()) {
+    std::fprintf(stderr, "crate: built without tactus: no tempos\n");
+    return 1;
+  }
+  if (again)
+    for (crate::FileRec& f : c.files) f.tempo = crate::Tempo();
+  if (again) crate::fold(c);
+  const size_t total = crate::tempos_to_measure(c, false);
+  size_t done = 0;
+  std::vector<std::string> failed;
+  const auto started = std::chrono::steady_clock::now();
+  while (crate::tempos_to_measure(c, false) > 0) {
+    const size_t before = done;
+    done += crate::measure_tempos(
+        c, threads, false, failed,
+        [&](size_t d, size_t) { std::fprintf(stderr, "\rcrate: tempo %zu of %zu", before + d, total); },
+        static_cast<size_t>(threads) * 8);
+    if (!crate::save(catalogue, c, err)) {
+      std::fprintf(stderr, "\ncrate: %s\n", err.c_str());
+      return 1;
+    }
+  }
+  const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+  std::fprintf(stderr, "%scrate: %zu tracks measured in %.0f s -> %s\n", total ? "\n" : "", done, took, catalogue.c_str());
+  for (const std::string& f : failed) std::fprintf(stderr, "crate: could not decode %s\n", f.c_str());
+  return write_report(c, report);
 }
 
 }  // namespace
@@ -128,11 +177,13 @@ int main(int argc, char** argv) {
   }
   const std::string cmd = a[1], target = a[2];
   std::string catalogue = "crate.json", report;
+  bool again = false;
   int threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
   for (size_t i = 3; i < a.size(); ++i) {
     if (a[i] == "--catalogue" && i + 1 < a.size()) catalogue = a[++i];
     else if (a[i] == "--report" && i + 1 < a.size()) report = a[++i];
     else if (a[i] == "--threads" && i + 1 < a.size()) threads = std::max(1, std::atoi(a[++i].c_str()));
+    else if (a[i] == "--again" && cmd == "tempo") again = true;
     else {
       usage();
       return 2;
@@ -148,6 +199,7 @@ int main(int argc, char** argv) {
     }
     return write_report(c, report);
   }
+  if (cmd == "tempo") return tempo(target, threads, again, report);
   if (cmd != "scan") {
     usage();
     return 2;

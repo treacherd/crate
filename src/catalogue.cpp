@@ -133,6 +133,9 @@ void fold(Catalogue& c) {
       t.added = std::min(t.added, f.mtime);
       (f.folder.mood.empty() ? t.filed : t.in_mood) = true;
     }
+    t.tempo = lead.tempo;
+    for (size_t i : t.copies)
+      if (t.tempo.by == 0 && c.files[i].tempo.by != 0) t.tempo = c.files[i].tempo;
     t.comment = !filed_comment.empty() ? filed_comment : any_comment;
     std::string tag_mood;
     mood_code(t.comment, tag_mood, t.mood_maybe);
@@ -200,8 +203,66 @@ Catalogue scan(const std::string& root, const Catalogue* previous, int threads,
   for (int i = 1; i < std::max(1, threads); ++i) pool.emplace_back(work);
   work();
   for (auto& th : pool) th.join();
+  // a tempo belongs to the audio: kept through a retag, a move, a new reader
+  if (previous) {
+    std::map<std::string, Tempo> tempos;
+    for (const FileRec& f : previous->files)
+      if (f.tempo.by != 0 && !f.media.audio.empty()) tempos[f.media.audio] = f.tempo;
+    for (FileRec& f : c.files) {
+      auto it = tempos.find(f.media.audio);
+      if (it != tempos.end()) f.tempo = it->second;
+    }
+  }
   fold(c);
   return c;
+}
+
+size_t tempos_to_measure(const Catalogue& c, bool again) {
+  size_t n = 0;
+  for (const Track& t : c.tracks) n += again || c.files[t.lead].tempo.by != kTempoBy;
+  return n;
+}
+
+size_t measure_tempos(Catalogue& c, int threads, bool again, std::vector<std::string>& failed,
+                      const std::function<void(size_t, size_t)>& progress, size_t most) {
+  if (!have_tempo()) {
+    failed.push_back("this crate was built without tactus: no tempos");
+    return 0;
+  }
+  std::vector<size_t> todo;   // each track's lead copy
+  for (const Track& t : c.tracks)
+    if ((again || c.files[t.lead].tempo.by != kTempoBy) && (most == 0 || todo.size() < most)) todo.push_back(t.lead);
+  std::vector<Tempo> got(todo.size());
+  std::vector<std::string> why(todo.size());
+  const fs::path base = fs::u8path(c.root);
+  std::atomic<size_t> next{0}, done{0};
+  auto work = [&] {
+    for (size_t k; (k = next++) < todo.size();) {
+      if (!measure_tempo((base / fs::u8path(c.files[todo[k]].path)).u8string(), got[k], why[k])) {
+        got[k] = Tempo();
+        got[k].by = kTempoBy;
+      }
+      const size_t d = ++done;
+      if (progress) progress(d, todo.size());
+    }
+  };
+  std::vector<std::thread> pool;
+  for (int i = 1; i < std::max(1, threads); ++i) pool.emplace_back(work);
+  work();
+  for (auto& th : pool) th.join();
+  std::map<std::string, Tempo> by_audio;
+  for (size_t k = 0; k < todo.size(); ++k) {
+    FileRec& f = c.files[todo[k]];
+    f.tempo = got[k];
+    if (!why[k].empty()) failed.push_back(f.path + ": " + why[k]);
+    if (!f.media.audio.empty()) by_audio[f.media.audio] = got[k];
+  }
+  for (FileRec& f : c.files) {
+    auto it = by_audio.find(f.media.audio);
+    if (it != by_audio.end()) f.tempo = it->second;
+  }
+  fold(c);
+  return todo.size();
 }
 
 namespace {
@@ -247,6 +308,7 @@ Json to_json(const Catalogue& c) {
     if (t.months.size() > 1) r.set("months", strings(t.months));
     if (!t.shelf.empty()) r.set("shelf", t.shelf);
     r.set("seconds", std::round(m.seconds * 10) / 10);
+    if (t.tempo.bpm > 0) r.set("tempo", t.tempo.bpm), r.set("tempo_steady", std::round(t.tempo.steady * 100) / 100);
     r.set("format", m.format);
     r.set("kbps", m.kbps);
     r.set("added", t.added);
@@ -281,6 +343,13 @@ Json to_json(const Catalogue& c) {
     }
     if (m.tags.art) o.set("art", true);
     if (!m.tags.kind.empty()) o.set("tag_kinds", m.tags.kind);
+    if (f.tempo.by != 0) {
+      Json t = Json::object();
+      t.set("bpm", f.tempo.bpm);
+      t.set("steady", std::round(f.tempo.steady * 1000) / 1000);
+      t.set("by", f.tempo.by);
+      o.set("tempo", t);
+    }
     files.push(o);
   }
   j.set("files", files);
@@ -327,6 +396,11 @@ bool from_json(const Json& j, Catalogue& c, std::string& err) {
       for (auto& kv : x->o) m.tags.extra.emplace_back(kv.first, kv.second.s);
     m.tags.art = o.get("art") && o.get("art")->b;
     m.tags.kind = o.str("tag_kinds");
+    if (const Json* t = o.get("tempo")) {
+      f.tempo.bpm = t->num("bpm");
+      f.tempo.steady = t->num("steady");
+      f.tempo.by = static_cast<int>(t->num("by"));
+    }
     c.files.push_back(std::move(f));
   }
   fold(c);

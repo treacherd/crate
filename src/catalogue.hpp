@@ -19,6 +19,7 @@
 
 #include "json.hpp"
 #include "media.hpp"
+#include "tempo.hpp"
 #include "text.hpp"
 
 namespace crate {
@@ -35,6 +36,7 @@ struct FileRec {
   long long mtime = 0;    // the same, as Unix seconds
   Media media;
   FolderFacts folder;
+  Tempo tempo;            // measured from its audio (crate tempo); a rescan keeps it while the audio is the same
 };
 
 struct Track {
@@ -44,6 +46,7 @@ struct Track {
   std::vector<std::string> artists;
   std::string comment, mood, mood_from, mood_maybe, cdj_folder, month, shelf;
   std::vector<std::string> months;
+  Tempo tempo;            // its lead copy's, else any measured copy's
   long long added = 0;    // the earliest copy's time
   bool filed = false, in_mood = false;  // has a copy outside a mood folder / in one
 };
@@ -72,6 +75,18 @@ void fold(Catalogue& c);
 
 // artist + title + duration to 2 s, normalised; "" without artist or title
 std::string identity(const Tags& t, double seconds);
+
+// the tracks a measure_tempos() would measure: those whose lead copy this
+// crate (kTempoBy) has not measured -- or all, with `again`
+size_t tempos_to_measure(const Catalogue& c, bool again);
+// measures them (tempo.hpp), each from its lead copy, on `threads` threads;
+// every file with the same audio takes the result, and the tracks are
+// folded again. Returns how many were measured; `failed` gets "path: why"
+// for each file that could not be decoded (measured as no tempo, so it is
+// not tried again until kTempoBy changes)
+// At most `most` of them (0: all), so a long run can be saved as it goes.
+size_t measure_tempos(Catalogue& c, int threads, bool again, std::vector<std::string>& failed,
+                      const std::function<void(size_t, size_t)>& progress = nullptr, size_t most = 0);
 
 Json to_json(const Catalogue& c);
 // the files are read back; the tracks folded again from them

@@ -29,10 +29,16 @@ printf '%s\r\n' \
   "crate.json beside the program. Next time it opens with it; rescan reads only what changed." \
   "" \
   "  LIBRARY   the tracks by mood, month or shelf; click a column to sort, type in filter to narrow" \
-  "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder..." \
+  "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder," \
+  "            a BPM tag off the tempo tactus counts, no BPM tag..." \
+  "" \
+  "Once it has read the library it counts every track's tempo with tactus, in the background, a few" \
+  "at a time (tempo N of M at the top; a first run takes a while, after that only new tracks)." \
+  "The bpm column shows the tag, red where it is off; dim, the counted tempo where there is no tag." \
   "" \
   "Every heading explains itself on hover. From a console:" \
   "  crate scan FOLDER --report report.md     the catalogue and a report, no window" \
-  "  crate show FILE                          what crate reads from one file" > "$win/README.txt"
+  "  crate tempo crate.json                   the tempos, no window" \
+  "  crate show FILE                          what crate reads from one file, and its tempo" > "$win/README.txt"
 (cd "$dist" && zip -qr crate-windows.zip crate-windows)
 echo "built: $dist/crate-windows.zip ($(du -h "$dist/crate-windows.zip" | cut -f1))"

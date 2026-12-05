@@ -20,6 +20,7 @@ cmake -S software/crate -B software/crate/build && cmake --build software/crate/
 ctest --test-dir software/crate/build
 
 crate scan ROOT [--catalogue FILE] [--report FILE] [--threads N]
+crate tempo CATALOGUE [--again] [--threads N] [--report FILE]
 crate check CATALOGUE [--report FILE]
 crate show FILE
 ```
@@ -30,7 +31,53 @@ library's folder on it to read it. LIBRARY shows the tracks by a view -- all,
 by mood, by month, by shelf -- sorted by any column and narrowed by the
 filter, the chosen track's tags, copies and findings under the table. CHECKS
 shows the report's findings by kind. `--shot DIR` draws it into PNGs instead,
-every theme (how it is seen from a session with no screen).
+every theme (how it is seen from a session with no screen). The window
+measures the tempo of every track not yet measured, in the background, and
+saves each as it comes ("tempo N of M" in the bar).
+
+### Tempo
+
+`crate tempo` runs **tactus** (`software/tactus`, the suite's beat detector)
+through each track not yet measured, as it would hear it live. tactus's
+trained network finds the kicks, which steer its beat. The tempo is the
+median of the beat it held while locked, so a stretch it lost does not pull
+the number. How much of the track it held **steady** -- 8 locked beats in a
+row or more, each about a beat after the last -- is kept beside it. Under
+half, the tempo is shown but not trusted.
+
+It looks between 100 and 150 bpm. That is wider than tactus's own 118-132,
+because a library holds more than minimal house.
+
+How close it comes (2026-12-05):
+- Against Beat This! (a published beat tracker, run offline) on the 354
+  training tracks: 98.6% within half a bpm, 93% within a tenth. Of the 10
+  tracks outside 118-132, 8 within 1 bpm. The mean over steady stretches,
+  tried first, came to 97.5%: a stretch locked at the wrong tempo pulls a
+  mean, not a median.
+- Against the BPM tags of the library copy (380 tracks, 157 tagged): 152
+  within half a bpm. Of the other five, two tags are wrong (94 and 81 on
+  tracks at 126 and 130), and two are tactus's mistakes (124 for a 132,
+  129.3 for a 128).
+- Every track held steady through half its length or more (median 98%).
+
+The checks set it against the BPM tag:
+- **BPM off**: the tag and the tempo differ by more than 1 bpm, or the tag
+  is double or half of it.
+- **no BPM**: no tag; the tempo is given, to fill it in with.
+
+In the window the BPM column shows the tag, `hot` where it is off, or
+tactus's tempo `dim` where there is no tag.
+
+A tempo belongs to the audio, so a retag, a move or a rescan keeps it. One
+track is measured once, whatever its copies. Each takes about a fifteenth of
+the track's length on one core (a six-minute track, ~23 s); the run uses
+every core but one: the 380 tracks of the library copy took 14 minutes on
+the Mac's 12. `--again` measures every track again, as after
+tactus improves (raising `kTempoBy` in `src/tempo.hpp` does the same for
+everyone). `crate show FILE` prints one file's tempo too.
+
+Nothing is written to the audio file. Filling in the BPM tag from the tempo
+waits, like every tag write, for TagLib and the plan's questions.
 
 ### Build
 
@@ -42,8 +89,9 @@ cmake -S software/crate -B software/crate/build-win \
 software/crate/tools/make_dist.sh     # both, then dist/crate-windows.zip
 ```
 
-`-DCRATE_WINDOW=OFF` builds the command alone, with no window and no
-third-party code.
+`-DCRATE_WINDOW=OFF` builds the command without the window;
+`-DCRATE_TEMPO=OFF` builds it without tactus and miniaudio (no tempos). Both
+off, it needs no third-party code.
 
 `scan` reads every audio file under ROOT -- its tags, its length, and its
 **identity**, the SHA-1 of its stored audio, which retagging never changes --

@@ -31,10 +31,26 @@ add_library(crate_core STATIC
   src/tags.cpp
   src/media.cpp
   src/catalogue.cpp
-  src/checks.cpp)
+  src/checks.cpp
+  src/tempo.cpp)
 target_include_directories(crate_core PUBLIC src)
 find_package(Threads REQUIRED)
 target_link_libraries(crate_core PUBLIC Threads::Threads)
+
+# ── the tempo (src/tempo.*): tactus, the suite's beat detector, follows each
+#    track's beat (`crate tempo`); its miniaudio (precession's copy) decodes
+#    the files. Off, crate builds without either and measures no tempo ──
+option(CRATE_TEMPO "measure tempos with tactus" ON)
+if(CRATE_TEMPO)
+  add_subdirectory(../tactus tactus EXCLUDE_FROM_ALL)
+  if(NOT TARGET tactus_miniaudio)
+    message(FATAL_ERROR "crate's tempo needs miniaudio: tactus did not find it (TACTUS_MINIAUDIO_DIR), "
+                        "or build with -DCRATE_TEMPO=OFF")
+  endif()
+  target_link_libraries(crate_core PUBLIC tactus_core tactus_miniaudio)
+  # the tempos crate looks between: wider than tactus's own 118-132 (README, "Tempo")
+  target_compile_definitions(crate_core PUBLIC CRATE_TEMPO CRATE_TEMPO_MIN=100 CRATE_TEMPO_MAX=150)
+endif()
 
 add_executable(crate src/main.cpp)
 target_link_libraries(crate PRIVATE crate_core)
@@ -81,5 +97,12 @@ foreach(t test_media test_catalogue)
   add_test(NAME ${t} COMMAND ${t})
   target_compile_options(${t} PRIVATE ${CRATE_WARNINGS})
 endforeach()
+if(CRATE_TEMPO)
+  # the tempo of a made minute of kicks: tactus decodes and counts it
+  add_executable(test_tempo tests/test_tempo.cpp)
+  target_link_libraries(test_tempo PRIVATE crate_core)
+  add_test(NAME test_tempo COMMAND test_tempo)
+  target_compile_options(test_tempo PRIVATE ${CRATE_WARNINGS})
+endif()
 target_compile_options(crate_core PRIVATE ${CRATE_WARNINGS})
 target_compile_options(crate PRIVATE ${CRATE_WARNINGS})

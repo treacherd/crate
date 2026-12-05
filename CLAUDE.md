@@ -21,6 +21,12 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   tracks by view, a sortable table, the chosen track) and CHECKS; drop a
   folder to read it, `rescan` to read changes. Seen in `--shot` only; the
   Windows zip (`tools/make_dist.sh`) has never run on the laptop.
+- **Tempo: BUILT 2026-12-05**, the user's go ("definitely do 1"): `crate
+  tempo` and the window run tactus over every track not yet measured (the
+  median beat it held, and how much of the track it held steady). 98.6%
+  within half a bpm of Beat This! on 354 training tracks; 152 of 157 BPM
+  tags agree on the library copy (README "Tempo"). Range 100-150
+  (CMakeLists' CRATE_TEMPO_MIN/MAX). Nothing writes the BPM tag.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -44,7 +50,9 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   "maybe"; a mood folder answers only where the comment is silent. Change
   both together, or neither.
 - **Raise `kReader` (src/catalogue.hpp) whenever a reader finds something
-  new**: a rescan keeps an unchanged file's old reading otherwise.
+  new**: a rescan keeps an unchanged file's old reading otherwise. **Raise
+  `kTempoBy` (src/tempo.hpp) whenever the tempo is counted differently**:
+  a tempo is kept by audio across rescans and readers otherwise.
 - Catalogues and reports from runs go in `build/` (ignored), never in git,
   until the plan's question 2 says where the real one lives.
 - **See the window with `--shot`**: `build/crate window build/library.json
