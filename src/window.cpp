@@ -86,9 +86,10 @@ int run_window(const std::string& catalogue) {
   ImGui_ImplOpenGL3_Init(glsl);
 
   while (!glfwWindowShouldClose(win)) {
-    glfwWaitEventsTimeout(app.scanning() ? 0.1 : 0.5);
+    glfwWaitEventsTimeout(fonts_wanted() ? 0.0 : app.scanning() ? 0.1 : 0.5);
     app.pump();
     if (app.theme_i != shown_theme) apply_theme(shown_theme = app.theme_i, ui);
+    if (fonts_pump()) ImGui_ImplOpenGL3_DestroyFontsTexture();  // characters first drawn last frame
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
@@ -132,6 +133,10 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h)
   io.Fonts->GetTexDataAsRGBA32(&atlas, &aw, &ah);
   io.Fonts->SetTexID((ImTextureID)0x5eed);
   auto frame = [&] {
+    if (fonts_pump()) {  // characters first drawn last frame: the atlas again
+      io.Fonts->GetTexDataAsRGBA32(&atlas, &aw, &ah);
+      io.Fonts->SetTexID((ImTextureID)0x5eed);
+    }
     io.DeltaTime = 1.0f / 60.0f;
     ImGui::NewFrame();
     app.draw(1.0f);
