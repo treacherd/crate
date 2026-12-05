@@ -60,7 +60,12 @@ int run_window(const std::string& catalogue) {
     const std::filesystem::path p = std::filesystem::u8path(paths[0]);
     std::error_code ec;
     if (std::filesystem::is_directory(p, ec)) g_app->rescan(paths[0]);  // a library's folder: read it
-    else if (p.extension() == ".json" && g_app->open(paths[0])) g_app->measure();  // another catalogue
+    else if (p.extension() == ".json") {
+      crate::Labels probe;
+      std::string err;
+      if (crate::load_labels(paths[0], probe, err)) g_app->use_labels(paths[0], true);  // labels.py's labels
+      else if (g_app->open(paths[0])) g_app->measure();                                // another catalogue
+    }
   });
 
   ImGui::CreateContext();

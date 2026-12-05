@@ -27,6 +27,12 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   within half a bpm of Beat This! on 354 training tracks; 152 of 157 BPM
   tags agree on the library copy (README "Tempo"). Range 100-150
   (CMakeLists' CRATE_TEMPO_MIN/MAX). Nothing writes the BPM tag.
+- **Labels: SHOWN 2026-12-05**, the user's go ("dim would be fine if no
+  label is identified"): `src/labels.*` reads `tracks_data/labels.json`
+  (labels.py) and gives a track with no label tag the label of the one
+  purchase its album (else title) names; dim in the table, how sure on
+  hover. Never written. Keep labels.py's `keys()` and labels.cpp's matching
+  in step.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each

@@ -36,6 +36,10 @@ printf '%s\r\n' \
   "at a time (tempo N of M at the top; a first run takes a while, after that only new tracks)." \
   "The bpm column shows the tag, red where it is off; dim, the counted tempo where there is no tag." \
   "" \
+  "A Bandcamp download names no label. Drop labels.json (the repo's tracks_data/labels.json) on the" \
+  "window once: the label column then shows, dim, the label looked up for each Bandcamp track -- how" \
+  "sure on hover. crate keeps a copy beside crate.json and finds it there from then on." \
+  "" \
   "Every heading explains itself on hover. From a console:" \
   "  crate scan FOLDER --report report.md     the catalogue and a report, no window" \
   "  crate tempo crate.json                   the tempos, no window" \

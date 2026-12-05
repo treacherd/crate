@@ -79,6 +79,28 @@ everyone). `crate show FILE` prints one file's tempo too.
 Nothing is written to the audio file. Filling in the BPM tag from the tempo
 waits, like every tag write, for TagLib and the plan's questions.
 
+### Labels
+
+A Bandcamp download's tags name no label. `tracks_data/labels.py` names one
+for every Bandcamp purchase -- from Bandcamp's own field, the release page's
+words ("X presents", "released on X", "X Records 2020"), the page that sold
+it where that page is known to be a label, or a store or Discogs listing
+found by search (`tracks_data/labels_found.toml`, with sources) -- and says
+how sure: *sure*, *likely* (sold from a page that is not the artist's,
+nothing else known), or a *self-release*, unconfirmed where nothing names a
+label and the artist's own page sold it.
+
+crate reads that `labels.json` and gives a track whose label tag is empty
+the label of the ONE purchase its album tag names, else its title tag. The
+label column shows the tag, or the looked-up label `dim` (what it rests on,
+on hover; TRACK adds `likely` or `self-release?`); the filter and the sort
+use it. On the library copy: 157 files tagged, 202 looked up.
+
+It finds `labels.json` beside the catalogue, else `tracks_data/labels.json`
+above the catalogue or the program (the repo's own, run from inside it);
+or drop one on the window, which keeps a copy beside the catalogue. Shown,
+never written: the tag waits for TagLib.
+
 ### Build
 
 ```

@@ -1,6 +1,8 @@
 // app.cpp -- see app.hpp.
 #include "app.hpp"
 
+#include "../../precession/core/src/trekk_root.hpp"  // exe_path
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -47,6 +49,19 @@ int mood_rank(const std::string& m) {
 
 double number(const std::string& s) { return s.empty() ? -1 : std::atof(s.c_str()); }
 
+// what a looked-up label rests on, for its tooltip
+std::string label_tip(const LabelFound& f) {
+  std::string s = "Not from the tags: looked up (tracks_data/labels.py), from the Bandcamp purchase this track's "
+                  "album or title names.\n";
+  s += f.self && f.sure == "sure" ? "A SELF-RELEASE: the artist's own."
+       : f.self ? "Most likely a SELF-RELEASE: sold from the artist's own page, and nothing names a label."
+       : f.sure == "likely" ? "LIKELY: sold from a page that is not the artist's, nothing else known about it."
+                            : "SURE.";
+  if (!f.why.empty()) s += "\n" + f.why;
+  if (!f.source.empty()) s += "\n" + f.source;
+  return s;
+}
+
 void mono(const Theme& t, const char* s, ImU32 ink) {
   if (t.mono) ImGui::PushFont(t.mono);
   ImGui::TextColored(v4(ink), "%s", s);
@@ -81,11 +96,47 @@ bool App::open(const std::string& catalogue) {
   Catalogue c;
   if (!load(catalogue, c, error)) return false;
   cat = std::move(c);
+  if (labels.path.empty()) {
+    const std::string found = find_labels(catalogue, trekk::exe_path().u8string());
+    if (!found.empty()) use_labels(found, false);
+  }
   loaded();
   return true;
 }
 
+bool App::use_labels(const std::string& file, bool keep) {
+  Labels l;
+  if (!load_labels(file, l, labels_error)) return false;
+  labels_error.clear();
+  labels = std::move(l);
+  if (keep && !path.empty()) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path beside = fs::u8path(path).parent_path() / "labels.json";
+    if (!fs::equivalent(fs::u8path(file), beside, ec)) {
+      fs::copy_file(fs::u8path(file), beside, fs::copy_options::overwrite_existing, ec);
+      if (!ec) labels.path = beside.u8string();
+    }
+  }
+  loaded();
+  return true;
+}
+
+std::string App::label_of(size_t track, const LabelFound** found) const {
+  if (found) *found = nullptr;
+  const Tags& g = cat.tags(cat.tracks[track]);
+  if (!g.label.empty()) return g.label;
+  if (track >= label_found_.size() || label_found_[track] < 0) return "";
+  const LabelFound& f = labels.found[static_cast<size_t>(label_found_[track])];
+  if (found) *found = &f;
+  return f.label;
+}
+
 void App::loaded() {
+  label_found_.assign(cat.tracks.size(), -1);
+  for (size_t i = 0; i < cat.tracks.size(); ++i)
+    if (const LabelFound* f = labels.of(cat.tags(cat.tracks[i])))
+      label_found_[i] = static_cast<long>(f - labels.found.data());
   report = check(cat);
   ++version_;
   rows_key_.clear();
@@ -262,17 +313,18 @@ void App::make_rows(int col, bool asc) {
     if (by != 0 && group_of(tr) != group) continue;
     if (!words.empty()) {
       const Tags& g = cat.tags(tr);
-      if (!matches(norm(g.artist + " " + g.title + " " + g.album + " " + g.label + " " + g.genre + " " + tr.comment)))
+      if (!matches(norm(g.artist + " " + g.title + " " + g.album + " " + label_of(i) + " " + g.genre + " " + tr.comment)))
         continue;
     }
     rows_.push_back(i);
   }
-  auto text = [&](const Track& tr) -> std::string {
+  auto text = [&](size_t i) -> std::string {
+    const Track& tr = cat.tracks[i];
     const Tags& g = cat.tags(tr);
     switch (col) {
       case 0: return norm(g.artist);
       case 1: return norm(g.title);
-      case 2: return norm(g.label);
+      case 2: return norm(label_of(i));
       case 4: return g.key;
       case 6: return tr.month;
       default: return "";
@@ -292,7 +344,7 @@ void App::make_rows(int col, bool asc) {
   std::stable_sort(rows_.begin(), rows_.end(), [&](size_t a, size_t b) {
     const Track &x = cat.tracks[a], &y = cat.tracks[b];
     if (textual) {
-      const std::string p = text(x), q = text(y);
+      const std::string p = text(a), q = text(b);
       if (p.empty() != q.empty()) return q.empty();  // the empty last, either way
       return asc ? p < q : q < p;
     }
@@ -549,7 +601,12 @@ void App::draw_library(const Theme& t, float scale) {
           ImGui::TableSetColumnIndex(1);
           ImGui::TextUnformatted(tg.title.empty() ? cat.files[tr.lead].path.c_str() : tg.title.c_str());
           ImGui::TableSetColumnIndex(2);
-          ImGui::TextColored(v4(t.dim), "%s", tg.label.c_str());
+          {
+            const LabelFound* lf = nullptr;
+            const std::string label = label_of(i, &lf);
+            ImGui::TextColored(v4(lf ? t.dim : t.text), "%s", label.c_str());
+            if (lf && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", label_tip(*lf).c_str());
+          }
           ImGui::TableSetColumnIndex(3);
           draw_bpm(t, tr);
           ImGui::TableSetColumnIndex(4);
@@ -677,7 +734,16 @@ void App::draw_track(const Theme& t, float scale, float h) {
     row(top.x, "title", tg.title);
     row(top.x, "artist", tr.artists.size() > 1 ? artists : tg.artist);
     row(top.x, "album", tg.album);
-    row(top.x, "label", tg.label);
+    {
+      const LabelFound* lf = nullptr;
+      const std::string label = label_of(static_cast<size_t>(selected), &lf);
+      const char* how = !lf                                    ? ""
+                        : lf->self                               ? (lf->sure == "sure" ? "   self-release" : "   self-release?")
+                        : lf->sure == "likely"                   ? "   likely"
+                                                                 : "";
+      row(top.x, "label", label + how, false, lf ? t.dim : 0);
+      if (lf && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", label_tip(*lf).c_str());
+    }
     row(top.x, "genre", tg.genre);
     row(top.x, "date", tg.date);
     row(top.x, "bpm", tg.bpm.empty() ? "-" : tg.bpm, true);

@@ -26,6 +26,7 @@
 
 #include "catalogue.hpp"
 #include "checks.hpp"
+#include "labels.hpp"
 
 struct Theme;
 
@@ -46,6 +47,16 @@ class App {
   int kind = -1;                // CHECKS: the kind chosen (-1 = the first found)
   long selected = -1;           // the track shown under the table
   char filter[160] = {};
+
+  // the labels looked up for tracks whose tags name none (labels.hpp):
+  // found beside the catalogue or in the repo's tracks_data/ on open, or a
+  // labels.json dropped on the window (kept beside the catalogue)
+  Labels labels;
+  std::string labels_error;
+  // a labels.json; `keep` copies it beside the catalogue, to be found again
+  bool use_labels(const std::string& file, bool keep);
+  // a track's label: its tag's, else the one looked up (`found` set), else ""
+  std::string label_of(size_t track, const LabelFound** found = nullptr) const;
 
   // a catalogue file; one not there yet is an empty library, and a rescan
   // (or a folder dropped on the window) fills it
@@ -80,6 +91,7 @@ class App {
 
   const std::vector<std::pair<std::string, size_t>>& groups();  // the view's, with their counts
 
+  std::vector<long> label_found_;  // per track: into labels.found, -1 none
   std::vector<size_t> rows_;
   std::string rows_key_;   // what rows_ was made for
   std::vector<std::pair<std::string, size_t>> groups_;
