@@ -1,0 +1,151 @@
+# crate -- plan
+
+Design notes, 2026-12-05. Nothing is built.
+
+## The idea
+
+The logic lives above the tracks. A track is a file stored once. How it is
+organised is data in a catalogue: which mood, which month it was found, which
+genre, which crates it is in. Organising is then an edit to the catalogue,
+never a copy. A duplicate can't arise, because the same audio is recognised
+whatever it is called. (The user, 2026-12-05.)
+
+## Where it comes from
+
+**1. The user's C# organiser** (`_archive/metadata_manipulator_form/`,
+WinForms + TagLibSharp, Windows only). Pick a folder, then one of three
+actions:
+
+- **Rename and organise by artist and album.**
+  - The artist tag is split on `,` `/` `;` into separate artists (shops join
+    them with commas) and written back.
+  - The file moves to `FirstArtist/Album/NN - Title.mp3`.
+- **Organise by BPM.** The file is copied into `BPM Sorted/<range>/`, using the
+  BPM tag. The ranges:
+  - under 120, 121-124, 125-127, 128-132, 133-140, 141-150, 151-165, 166-180,
+    above 180;
+  - Unknown, where the tag is empty.
+- **Organise by mood comment.** The file is copied into `Mood/<code>/` when
+  the whole Comment is one of i, ii, iii, iv, v, vi, cri-crv, and into
+  `Mood/Unknown/` otherwise.
+
+What it teaches:
+
+- **The copy-per-view model is where the library's duplicates come from.**
+  The index of 2026-09-20 (`tracks_data/library.json`) counts 381 tracks in
+  717 files. 336 tracks are stored twice: once by artist and album, once
+  under `Mood/`.
+- **A sort by tag is only as good as the tag.** 157 of the 381 carry a BPM;
+  key and label are on the same 157.
+- **What it never handled:**
+  - a name collision (a move onto an existing file fails);
+  - characters Windows or FAT32 refuse in a title;
+  - files below the chosen folder (the rename looks at the top level only);
+  - a log or an undo.
+
+**2. The library tool in `admin/discovery_plan.md` B** (2026-09-14), planned
+and never built:
+- the inbox, with Bandcamp zips unpacked;
+- each file matched to its discovery record, which gives the month it was
+  found;
+- missing tags filled in;
+- the mood asked;
+- the file filed;
+- the CDJ stick made.
+
+That plan is this program's job list.
+
+**3. `tracks_data/library_index.py`**, the read half, already built:
+- It folds copies into tracks: by content (size and a hash of the head and
+  tail), then by artist, title and duration.
+- It takes the mood only when the whole Comment is a code, and from the folder
+  only where the Comment is empty.
+
+## How it works
+
+- **One copy of each track**, in one fixed layout, so a file can still be found
+  by hand without the program. The layout is not for browsing; the views
+  are.
+- **Identity by sound, not by name.** The key is a hash of the decoded audio,
+  as tactus training's `pilot.py` uses. On 61 pilot files it caught 30
+  copies, 12 of them retagged. A re-download, re-encode or retag is the same
+  track.
+- **The catalogue is one text file in git** (`tracks_data/`), one entry per
+  track:
+  - its file and audio id;
+  - its facts;
+  - its mood, the month it was found, where it was bought;
+  - its crates.
+
+  Every change has history. The Mac and the laptop share it as they share
+  everything else.
+- **Views are computed**: mood, month, genre (A - House / B - Minimal), BPM
+  range, key, a gig's crate. They are shown in the window. They become folders
+  only where a device needs folders: the CDJ stick, which is built fresh from
+  them.
+- **The file stays self-describing.** What the players read is written into
+  the tags whenever the catalogue changes: artist, title, album, BPM, key, and
+  the mood in the Comment as now. A file copied anywhere still says what it is,
+  and the catalogue can always be rebuilt from the files. The catalogue is the
+  authority; the tags follow it.
+- **No links instead of copies.** Hard links or shortcuts would fake folders
+  without copies, but OneDrive (which backs up the library) does not keep hard
+  links, and CDJs do not follow them.
+
+## What it does (first sketch)
+
+1. **Inbox.** Read a purchase folder; unpack Bandcamp's zips.
+2. **Recognise.** If the audio is already owned, the file is a duplicate caught
+   at the door, not a second track.
+3. **Propose tags.**
+   - Split artists the way each shop joins them (the C# tool's `,` `/` `;`,
+     done per shop).
+   - Fill gaps from the discovery records (SoundCloud month logs, Bandcamp
+     pages): the month it was found, the label.
+4. **Mood.** One key per track. If the phone's review already gave a mood, it
+   is filled in.
+5. **Measure** BPM, and perhaps key, rather than trusting the tag: Beat This!
+   now, tactus later. 224 tracks have no BPM tag. The beat grid could be kept
+   too, and every new purchase becomes tactus training data.
+6. **Preview, then apply.** One table of every change. It never overwrites,
+   logs every move and tag write, and can undo.
+7. **The stick.**
+   - folders from the chosen views (today `YYYY/YY-MM/<mood>/`);
+   - FAT32-safe names;
+   - files written in sorted order;
+   - a collision gets the artist appended;
+   - a track with no mood goes to `unknown/`.
+8. **Checks**, catalogue against files:
+   - a file missing or moved;
+   - a mood tag that disagrees with the catalogue;
+   - a mood numeral in the album tag (two such tracks found 2026-12-05,
+     filing errors);
+   - empty tags.
+
+**Moving the library over.** The existing library's 336 second copies fold
+into one. This is a dry run first. The `Mood/` copies are removed only once
+the stick builds from views. Deleting is gated on its own terms
+(CLAUDE.md, "How automation is built here").
+
+## How it is built
+
+- **The suite's way:** C++17 and CMake; a Dear ImGui window on `shared/look`
+  and `precession/app/DESIGN.md`. Mac and Windows: the Windows build is
+  cross-compiled from the Mac with mingw.
+- **Tags: TagLib**, the standard C++ tag library (MP3, FLAC, WAV, AIFF, M4A).
+  It would be vendored as source; **ask before adding it**. It writes ID3v2.3
+  by default, which older CDJs read most reliably.
+- **Decoding for the audio id: miniaudio**, already vendored (MP3, FLAC, WAV;
+  the library is 376 MP3 and 5 WAV).
+
+## Open questions, the user's
+
+1. The name: *crate* is a working one.
+2. Where purchases land, and where it runs. The audio is on the laptop; the
+   catalogue in git reaches both machines.
+3. The one-copy layout: today's `Genre/YYYY/YY-MM/Artist/Album/`, or
+   `Artist/Album/` with genre and month as catalogue fields.
+4. The stick: mood within month as today, or other views too (BPM, crates)?
+5. Are `vi` and `cri`-`crv` from the C# tool's mood list still used? The index
+   treats `vi` as not a mood (2026-09-20).
+6. When the laptop's `Mood/` copies go.
