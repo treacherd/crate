@@ -40,7 +40,8 @@ by mood, by month, by shelf -- sorted by any column and narrowed by the
 filter, the chosen track's tags, copies and findings under the table. CHECKS
 shows the report's findings by kind. STICK builds the CDJ stick ("The stick"
 below; `--stick DRIVE` opens on it). `--shot DIR` draws it into PNGs instead,
-every theme (how it is seen from a session with no screen). The window
+every theme (how it is seen from a session with no screen). It opens in
+Elektron, as precession's and scenelab's windows do. The window
 measures the tempo of every track not yet measured, in the background, and
 saves each as it comes ("tempo N of M" in the bar).
 

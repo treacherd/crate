@@ -62,6 +62,14 @@ std::string label_tip(const LabelFound& f) {
   return s;
 }
 
+// a table row you are on: filled `accent` as a list's chosen row, hovered or not
+void push_on(const Theme& t) {
+  const ImU32 c = kit::alpha(t.accent, 0.75f);
+  ImGui::PushStyleColor(ImGuiCol_Header, c);
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, c);
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, c);
+}
+
 void mono(const Theme& t, const char* s, ImU32 ink) {
   if (t.mono) ImGui::PushFont(t.mono);
   ImGui::TextColored(v4(ink), "%s", s);
@@ -615,35 +623,41 @@ void App::draw_library(const Theme& t, float scale) {
           ImGui::TableSetColumnIndex(0);
           ImGui::PushID(static_cast<int>(i));
           const std::string artist = tg.artist.empty() ? "-" : tg.artist;
-          if (ImGui::Selectable(artist.c_str(), selected == static_cast<long>(i),
-                                ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+          const bool on = selected == static_cast<long>(i);
+          if (on) push_on(t);  // the track you are on: accent, as a list's row (DESIGN.md "on")
+          if (ImGui::Selectable(artist.c_str(), on, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
             selected = static_cast<long>(i);
+          if (on) ImGui::PopStyleColor(3);
           ImGui::PopID();
+          // on the orange row, what is dim elsewhere reads in full
+          Theme lit;
+          if (on) lit = t, lit.dim = t.text;
+          const Theme& rt = on ? lit : t;
           ImGui::TableSetColumnIndex(1);
           ImGui::TextUnformatted(tg.title.empty() ? cat.files[tr.lead].path.c_str() : tg.title.c_str());
           ImGui::TableSetColumnIndex(2);
           {
             const LabelFound* lf = nullptr;
             const std::string label = label_of(i, &lf);
-            ImGui::TextColored(v4(lf ? t.dim : t.text), "%s", label.c_str());
+            ImGui::TextColored(v4(lf ? rt.dim : rt.text), "%s", label.c_str());
             if (lf && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", label_tip(*lf).c_str());
           }
           ImGui::TableSetColumnIndex(3);
-          draw_bpm(t, tr);
+          draw_bpm(rt, tr);
           ImGui::TableSetColumnIndex(4);
-          mono(t, tg.key.c_str(), t.text);
+          mono(rt, tg.key.c_str(), rt.text);
           ImGui::TableSetColumnIndex(5);
-          mono(t, tr.mood.c_str(), tr.mood_from == "folder" ? t.dim : t.text);
+          mono(rt, tr.mood.c_str(), tr.mood_from == "folder" ? rt.dim : rt.text);
           if (tr.mood_from == "folder" && ImGui::IsItemHovered())
             ImGui::SetTooltip("From its mood folder: neither TREKK_MOOD nor the comment holds one");
           ImGui::TableSetColumnIndex(6);
-          mono(t, tr.month.c_str(), t.dim);
+          mono(rt, tr.month.c_str(), rt.dim);
           ImGui::TableSetColumnIndex(7);
-          mono(t, mmss(m.seconds).c_str(), t.dim);
+          mono(rt, mmss(m.seconds).c_str(), rt.dim);
           ImGui::TableSetColumnIndex(8);
-          mono(t, std::to_string(m.kbps).c_str(), t.dim);
+          mono(rt, std::to_string(m.kbps).c_str(), rt.dim);
           ImGui::TableSetColumnIndex(9);
-          mono(t, std::to_string(tr.copies.size()).c_str(), tr.copies.size() > 1 ? t.text : t.dim);
+          mono(rt, std::to_string(tr.copies.size()).c_str(), tr.copies.size() > 1 ? rt.text : rt.dim);
         }
       ImGui::EndTable();
     }
@@ -713,8 +727,10 @@ void App::draw_checks(const Theme& t, float scale) {
           const size_t nl = f.what.find('\n');
           const std::string first = f.what.substr(0, nl);
           ImGui::PushID(r);
-          if (ImGui::Selectable(first.c_str(), f.track >= 0 && f.track == selected) && f.track >= 0)
-            selected = f.track;
+          const bool on = f.track >= 0 && f.track == selected;
+          if (on) push_on(t);
+          if (ImGui::Selectable(first.c_str(), on) && f.track >= 0) selected = f.track;
+          if (on) ImGui::PopStyleColor(3);
           ImGui::PopID();
           if (nl != std::string::npos && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f.what.c_str());
         }

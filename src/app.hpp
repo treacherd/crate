@@ -44,7 +44,8 @@ class App {
   Report report;
   std::string error;      // why the last load or scan failed, if one did
 
-  int theme_i = 0;
+  int theme_i = 1;  // Elektron, as precession's and scenelab's windows open (the user, 2026-12-06:
+                    // "base the gui on the other guis ... more orange, slightly larger font")
   int tab = 0, want_tab = -1;   // 0 LIBRARY, 1 CHECKS, 2 STICK
   int by = 1;                   // the view: 0 all, 1 mood, 2 month, 3 shelf
   std::string group;            // the view's group chosen ("" = the first)
