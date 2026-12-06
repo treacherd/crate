@@ -17,6 +17,13 @@
 // whenever one of them changes, reading only -- and BUILD under it, the one
 // place the window writes anything but its catalogue: copies onto the stick.
 //
+// LIBRARY's mood cells take a mood (2026-12-06, the user: "click the mood
+// field in the browser, type mood tag and press enter, this writes it to
+// TREKK_MOOD"): i-v and Enter writes it into every copy, in the background,
+// and the next track down the table with no mood opens -- playing, if one
+// was playing -- so a new month is gone through by ear. A click elsewhere,
+// or Esc, closes it with nothing written.
+//
 // Under every tab, the PLAYER (2026-12-06, player.hpp): a track out loud on
 // the system's default output -- double-click a row, or Enter; Space plays
 // and pauses -- with the usual transport, the time, the volume, and the
@@ -28,7 +35,9 @@
 #pragma once
 
 #include <atomic>
+#include <deque>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -91,9 +100,18 @@ class App {
 
   // CHECKS "names to tidy": the tracks of the rows shown tidied (names.hpp),
   // every copy, in the background; a rescan after. The playing file is left
-  // (Windows will not replace an open file): tidy again once it is not
+  // (a tidy may rename it, and the player plays it by name): tidy again
   void tidy(const std::vector<size_t>& findings);
   bool tidying() const { return tidy_job_.valid(); }
+
+  // LIBRARY: the mood cell of `track` opened to type into (-1 closes it)
+  void edit_mood(long track);
+  long editing_mood() const { return mood_edit_; }
+  // moods typed and not yet written into their files
+  bool writing_moods() const { return mood_job_.valid() || !mood_queue_.empty(); }
+  // where each mood cell was last drawn, its centre on the screen (for a
+  // test to click; rows off screen are not there)
+  const std::map<long, std::pair<float, float>>& mood_cells() const { return mood_cells_; }
 
   // the rows of the table as last drawn: tracks (LIBRARY) or findings (CHECKS)
   const std::vector<size_t>& rows() const { return rows_; }
@@ -192,6 +210,30 @@ class App {
   std::string tidy_result_;              // "tidied N" once one has run
   std::vector<std::string> tidy_problems_;
   void draw_tidy(const Theme& t, float scale);
+
+  // the mood typed into a cell: the one open, and the writes, one track at
+  // a time, each re-read into the catalogue when written
+  long mood_edit_ = -1;
+  char mood_buf_[8] = {};
+  int mood_frames_ = 0;     // since it opened: focus lands on the first
+  bool mood_bad_ = false;   // Enter on something not i-v
+  struct MoodWrite {
+    std::string lead, mood;           // the track, by its lead file
+    std::vector<std::string> rels;    // its copies
+  };
+  struct MoodDone {
+    std::string lead, mood;
+    std::vector<FileRec> files;       // each copy written, read again
+    std::vector<std::string> problems;
+  };
+  std::deque<MoodWrite> mood_queue_;
+  std::future<MoodDone> mood_job_;
+  std::map<std::string, std::string> mood_pending_;   // lead -> the mood being written
+  std::vector<std::string> mood_problems_;
+  std::map<long, std::pair<float, float>> mood_cells_;
+  void draw_mood_cell(const Theme& t, const Theme& rt, size_t track);
+  void commit_mood(size_t track, const std::string& mood);
+  void take_mood(MoodDone d);
 
   // the player's
   void draw_player(const Theme& t, float scale, float h);

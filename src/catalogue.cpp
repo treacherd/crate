@@ -256,6 +256,22 @@ Catalogue scan(const std::string& root, const Catalogue* previous, int threads,
   return c;
 }
 
+bool reread(const std::string& root, FileRec& f) {
+  const fs::path p = fs::u8path(root) / fs::u8path(f.path);
+  std::error_code ec;
+  const auto size = fs::file_size(p, ec);
+  if (ec) return false;
+  const auto t = fs::last_write_time(p, ec);
+  if (ec) return false;
+  Media m;
+  if (!read_media(p.u8string(), m)) return false;
+  f.size = static_cast<long long>(size);
+  f.stamp = static_cast<long long>(t.time_since_epoch().count());
+  f.mtime = unix_seconds(t);
+  f.media = std::move(m);
+  return true;
+}
+
 size_t tempos_to_measure(const Catalogue& c, bool again) {
   size_t n = 0;
   for (const Track& t : c.tracks) n += again || c.files[t.lead].tempo.by != kTempoBy;

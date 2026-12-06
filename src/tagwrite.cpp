@@ -156,11 +156,19 @@ bool tag_copy(const fs::path& p, const std::string& ext, const Fields& fields, s
 // the copy over the original in one step
 bool replace(const fs::path& from, const fs::path& to, std::string& err) {
 #ifdef _WIN32
-  if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-    return err = "the written copy could not replace the original (Windows error " +
-                 std::to_string(GetLastError()) + ")",
-           false;
-  return true;
+  // another program may hold the original open a moment -- OneDrive syncing
+  // it, tactus counting its tempo -- and Windows will not replace an open
+  // file: tried again for up to ten seconds
+  for (int tries = 0;; ++tries) {
+    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    const DWORD e = GetLastError();
+    const bool held = e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED || e == ERROR_LOCK_VIOLATION;
+    if (!held || tries >= 100)
+      return err = "the written copy could not replace the original (Windows error " + std::to_string(e) +
+                   (held ? ": another program kept it open" : "") + ")",
+             false;
+    Sleep(100);
+  }
 #else
   std::error_code ec;
   fs::rename(from, to, ec);

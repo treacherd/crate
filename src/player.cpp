@@ -5,8 +5,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <future>
+#include <type_traits>
 
 #ifdef CRATE_AUDIO
 #include "miniaudio.h"
@@ -27,20 +31,57 @@ namespace {
 // eight-minute track (5-10 ms to make when the file opens)
 constexpr ma_uint32 kSeekPoints = 2048;
 
-ma_result open_decoder(const std::string& path, ma_decoder* d, ma_uint32 seek_points) {
+// A decoder reads the file from memory, read whole when it opens: the file
+// is never held open while it plays, so crate can write a tag into it
+// meanwhile (2026-12-06, typing a mood while the track plays) -- Windows
+// will not replace a file another handle has open. A Held is standard
+// layout, its decoder first: the ma_decoder* handed about IS the Held*.
+struct Held {
+  ma_decoder d;
+  uint8_t* bytes;
+};
+static_assert(std::is_standard_layout<Held>::value, "a Held* must be its decoder's address");
+
+// the whole file; false if it cannot be read (or is empty)
+bool read_whole(const std::string& path, uint8_t*& bytes, size_t& n) {
+  std::error_code ec;
+  const std::uintmax_t size = std::filesystem::file_size(std::filesystem::u8path(path), ec);
+  if (ec || size == 0) return false;
+  std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+  if (!in) return false;
+  n = static_cast<size_t>(size);
+  bytes = new uint8_t[n];
+  if (!in.read(reinterpret_cast<char*>(bytes), static_cast<std::streamsize>(n))) {
+    delete[] bytes;
+    bytes = nullptr;
+    return false;
+  }
+  return true;
+}
+
+// a decoder over the file, read whole; null if it will not open
+ma_decoder* open_decoder(const std::string& path, ma_uint32 seek_points) {
+  uint8_t* bytes = nullptr;
+  size_t n = 0;
+  if (!read_whole(path, bytes, n)) return nullptr;
   ma_decoder_config dc = ma_decoder_config_init(ma_format_f32, 2, 0);  // the file's own rate
   dc.seekPointCount = seek_points;
-#ifdef _WIN32
-  return ma_decoder_init_file_w(std::filesystem::u8path(path).wstring().c_str(), &dc, d);
-#else
-  return ma_decoder_init_file(path.c_str(), &dc, d);
-#endif
+  auto* h = new Held{};
+  h->bytes = bytes;
+  if (ma_decoder_init_memory(bytes, n, &dc, &h->d) != MA_SUCCESS) {
+    delete[] bytes;
+    delete h;
+    return nullptr;
+  }
+  return &h->d;
 }
 
 void free_decoder(ma_decoder* d) {
   if (!d) return;
   ma_decoder_uninit(d);
-  delete d;
+  Held* h = reinterpret_cast<Held*>(d);
+  delete[] h->bytes;
+  delete h;
 }
 
 // what the worker hands back
@@ -54,9 +95,8 @@ struct Opened {
 Opened open_at(const std::string& path, double at) {
   Opened o;
   o.path = path;
-  auto* d = new ma_decoder;
-  if (open_decoder(path, d, kSeekPoints) != MA_SUCCESS) {
-    delete d;
+  ma_decoder* d = open_decoder(path, kSeekPoints);
+  if (!d) {
     o.err = "cannot play it: MP3, FLAC and WAV only";
     std::error_code ec;
     if (!std::filesystem::exists(std::filesystem::u8path(path), ec)) o.err = "the file is not there";
@@ -77,11 +117,12 @@ Opened open_at(const std::string& path, double at) {
 bool read_overview(const std::string& path, int bins, Overview& out, std::string& err,
                    const std::atomic<bool>* stop) {
   out = Overview();
-  ma_decoder d;
-  if (open_decoder(path, &d, 0) != MA_SUCCESS) {
+  ma_decoder* dp = open_decoder(path, 0);   // from memory, as the player's: the file not held
+  if (!dp) {
     err = "cannot decode " + path;
     return false;
   }
+  ma_decoder& d = *dp;
   const double fs = d.outputSampleRate;
   // a block's stats first (the length is not known until the end), the
   // columns made from them after
@@ -101,7 +142,7 @@ bool read_overview(const std::string& path, int bins, Overview& out, std::string
   long long frames = 0;
   for (;;) {
     if (stop && stop->load()) {
-      ma_decoder_uninit(&d);
+      free_decoder(dp);
       err = "stopped";
       return false;
     }
@@ -120,7 +161,7 @@ bool read_overview(const std::string& path, int bins, Overview& out, std::string
     blocks.push_back(b);
     frames += static_cast<long long>(got);
   }
-  ma_decoder_uninit(&d);
+  free_decoder(dp);
   if (blocks.empty()) {
     err = "no audio in " + path;
     return false;

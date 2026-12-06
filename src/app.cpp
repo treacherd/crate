@@ -1,5 +1,6 @@
 // app.cpp -- see app.hpp.
 #include "app.hpp"
+#include "tagwrite.hpp"
 
 #include "../../precession/core/src/trekk_root.hpp"  // exe_path
 
@@ -160,7 +161,7 @@ void App::loaded() {
 }
 
 void App::rescan(const std::string& root) {
-  if (scanning()) return;
+  if (scanning() || writing_moods()) return;
   error.clear();
   scan_root_ = root;
   done_ = std::make_shared<std::atomic<size_t>>(0);
@@ -257,6 +258,28 @@ void App::pump() {
     build_result_ = why.empty() ? "built" : why;
     problems_ = *build_problems_;
     ++builds_;  // the stick changed: planned again
+  }
+  if (mood_job_.valid() && mood_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    take_mood(mood_job_.get());
+  if (!mood_job_.valid() && !mood_queue_.empty() && !scanning() && !tidying()) {
+    MoodWrite w = std::move(mood_queue_.front());
+    mood_queue_.pop_front();
+    mood_job_ = std::async(std::launch::async, [root = cat.root, w] {
+      namespace fs = std::filesystem;
+      MoodDone d{w.lead, w.mood, {}, {}};
+      for (const std::string& rel : w.rels) {
+        std::string err;
+        if (!write_fields((fs::u8path(root) / fs::u8path(rel)).u8string(), {{"TREKK_MOOD", w.mood}}, err)) {
+          d.problems.push_back(rel + ": " + err);
+          continue;
+        }
+        FileRec f;
+        f.path = rel;
+        if (reread(root, f)) d.files.push_back(std::move(f));
+        else d.problems.push_back(rel + ": written, but not read again: rescan");
+      }
+      return d;
+    });
   }
   if (tidying() && tidy_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     tidy_job_.get();
@@ -468,6 +491,7 @@ void App::draw(float scale) {
   }
   want_tab = -1;
   ImGui::Dummy(ImVec2(0, g.region - 2 * ImGui::GetStyle().ItemSpacing.y));
+  if (tab != 0 && mood_edit_ >= 0) edit_mood(-1);
   if (tab == 2 && last_tab_ != 2) find_sticks();  // profiles edited, a stick put in, meanwhile
   last_tab_ = tab;
   // the tab over the player, which is under every tab
@@ -484,9 +508,10 @@ void App::draw(float scale) {
   ImGui::SetCursorPos(ImVec2(at.x, at.y + tab_h + g.region));
   draw_player(t, scale, player_h);
   // the keys a music player answers to, unless a field is being typed in:
-  // Space plays and pauses, Enter plays the chosen track
+  // Space plays and pauses, Enter plays the chosen track. Space pauses in a
+  // mood cell too: a mood has no space, and it is typed while listening
+  if ((!ImGui::GetIO().WantTextInput || mood_edit_ >= 0) && ImGui::IsKeyPressed(ImGuiKey_Space, false)) play_pause();
   if (!ImGui::GetIO().WantTextInput) {
-    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) play_pause();
     if ((ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) && selected >= 0)
       play_track(selected, tab == 0 ? &rows_ : nullptr);
   }
@@ -527,6 +552,11 @@ void App::draw_bar(const Theme& t, float scale) {
   } else if (tidying()) {
     std::snprintf(b, sizeof b, "tidy %zu of %zu", tidy_run_->done.load(), tidy_run_->total);
     mono(t, b, t.dim);
+  } else if (writing_moods()) {
+    std::snprintf(b, sizeof b, "mood %zu", mood_queue_.size() + (mood_job_.valid() ? 1 : 0));
+    mono(t, b, t.dim);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Moods typed, being written into their files (TREKK_MOOD), a track at a time.");
   } else if (!cat.root.empty()) {
     if (kit::action(t, "rescan", false, 0, true)) rescan(cat.root);
     if (ImGui::IsItemHovered())
@@ -541,6 +571,16 @@ void App::draw_bar(const Theme& t, float scale) {
       ImGui::SetTooltip("tactus is counting each track's tempo through the whole track, a few at a time; each "
                         "lands in the table as it comes, and the catalogue is saved as it goes. Only new tracks "
                         "are measured next time.");
+  }
+  if (!mood_problems_.empty()) {
+    ImGui::SameLine(0, g.gap * 3);
+    std::snprintf(b, sizeof b, "%zu moods not written", mood_problems_.size());
+    mono(t, b, t.hot);
+    if (ImGui::IsItemHovered()) {
+      std::string all;
+      for (size_t i = 0; i < mood_problems_.size() && i < 30; ++i) all += mood_problems_[i] + "\n";
+      ImGui::SetTooltip("%s", all.c_str());
+    }
   }
   if (!error.empty()) {
     ImGui::SameLine(0, g.gap * 2);
@@ -622,6 +662,8 @@ void App::draw_library(const Theme& t, float scale) {
     // Hideable: a right-click on a heading shows or hides a column
     const ImGuiTableFlags tf = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable |
                                ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg | ImGuiTableFlags_Hideable;
+    if (mood_edit_ >= 0 && std::find(rows_.begin(), rows_.end(), static_cast<size_t>(mood_edit_)) == rows_.end())
+      edit_mood(-1);   // its row filtered away, or the group changed
     if (ImGui::BeginTable("t", 10, tf, ImGui::GetContentRegionAvail())) {
       // the names stretch, by weight, into what the numbers leave; each
       // number is as wide as its widest value or its heading (and the sort
@@ -654,6 +696,7 @@ void App::draw_library(const Theme& t, float scale) {
         if (ss->SpecsCount > 0)
           col = ss->Specs[0].ColumnIndex, asc = ss->Specs[0].SortDirection != ImGuiSortDirection_Descending;
       make_rows(col, asc);
+      mood_cells_.clear();
       ImGuiListClipper clip;
       clip.Begin(static_cast<int>(rows_.size()));
       if (scroll_to_ >= 0) {   // the track the player's name was clicked for, drawn so it can be scrolled to
@@ -703,9 +746,7 @@ void App::draw_library(const Theme& t, float scale) {
           ImGui::TableSetColumnIndex(4);
           mono(rt, tg.key.c_str(), rt.text);
           ImGui::TableSetColumnIndex(5);
-          mono(rt, tr.mood.c_str(), tr.mood_from == "folder" ? rt.dim : rt.text);
-          if (tr.mood_from == "folder" && ImGui::IsItemHovered())
-            ImGui::SetTooltip("From its mood folder: neither TREKK_MOOD nor the comment holds one");
+          draw_mood_cell(t, rt, i);
           ImGui::TableSetColumnIndex(6);
           mono(rt, tr.month.c_str(), rt.dim);
           ImGui::TableSetColumnIndex(7);
@@ -800,10 +841,150 @@ void App::draw_checks(const Theme& t, float scale) {
   draw_track(t, scale, info_w, avail.y);
 }
 
+// ── typing a mood (2026-12-06) ────────────────────────────────────────────
+
+void App::edit_mood(long track) {
+  mood_edit_ = track >= 0 && track < static_cast<long>(cat.tracks.size()) ? track : -1;
+  mood_frames_ = 0;
+  mood_bad_ = false;
+  mood_buf_[0] = 0;
+  if (mood_edit_ >= 0) {   // what it has, selected: typing replaces it
+    const Track& tr = cat.tracks[static_cast<size_t>(mood_edit_)];
+    const auto p = mood_pending_.find(cat.files[tr.lead].path);
+    std::snprintf(mood_buf_, sizeof mood_buf_, "%s", p != mood_pending_.end() ? p->second.c_str() : tr.mood.c_str());
+  }
+}
+
+void App::draw_mood_cell(const Theme& t, const Theme& rt, size_t i) {
+  const Track& tr = cat.tracks[i];
+  if (mood_edit_ == static_cast<long>(i)) {
+    if (mood_frames_ == 0) ImGui::SetKeyboardFocusHere();
+    if (t.mono) ImGui::PushFont(t.mono);
+    // no frame padding: the row keeps its height
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 0));
+    ImGui::PushStyleColor(ImGuiCol_Text, v4(mood_bad_ ? t.hot : t.text));
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    // i and v only, lowercased as typed
+    auto only = [](ImGuiInputTextCallbackData* d) {
+      ImWchar& c = d->EventChar;
+      if (c == 'I') c = 'i';
+      if (c == 'V') c = 'v';
+      return c == 'i' || c == 'v' ? 0 : 1;
+    };
+    const bool enter = ImGui::InputText("##mood", mood_buf_, sizeof mood_buf_,
+                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll |
+                                            ImGuiInputTextFlags_CallbackCharFilter,
+                                        only);
+    const bool active = ImGui::IsItemActive();
+    if (ImGui::IsItemEdited()) mood_bad_ = false;   // typed again: no longer the refused one
+    {
+      const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+      mood_cells_[static_cast<long>(i)] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Its mood, i-v: Enter writes it, and the next track with none opens. Esc, or a click "
+                        "elsewhere, closes it.");
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    if (t.mono) ImGui::PopFont();
+    ++mood_frames_;
+    if (enter) {
+      const std::string m = mood_buf_;
+      if (m.empty()) edit_mood(-1);
+      else if (!is_mood(m)) mood_bad_ = true, mood_frames_ = 0;   // stays open, in focus again
+      else commit_mood(i, m);
+    } else if (mood_frames_ > 2 && !active) {
+      edit_mood(-1);   // a click elsewhere, or Esc
+    }
+    return;
+  }
+  const ImVec2 p0 = ImGui::GetCursorScreenPos();
+  const ImVec2 p1(p0.x + ImGui::GetContentRegionAvail().x, p0.y + ImGui::GetTextLineHeight());
+  mood_cells_[static_cast<long>(i)] = {(p0.x + p1.x) / 2, (p0.y + p1.y) / 2};
+  const auto pend = mood_pending_.find(cat.files[tr.lead].path);
+  if (pend != mood_pending_.end()) {
+    mono(rt, pend->second.c_str(), rt.dim);
+  } else {
+    mono(rt, tr.mood.c_str(), tr.mood_from == "folder" ? rt.dim : rt.text);
+  }
+  // hovered even while another cell is typed in: a click there moves to this one
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(p0, p1)) {
+    ImGui::SetTooltip("%s", pend != mood_pending_.end() ? "Being written into its files."
+                            : tr.mood_from == "folder"
+                                ? "From its mood folder: neither TREKK_MOOD nor the comment holds one. Click to type it."
+                                : "Click to type its mood, i-v; Enter writes it.");
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      // its row chosen here: the field takes the mouse before the row's own
+      // click is let go
+      selected = static_cast<long>(i);
+      edit_mood(static_cast<long>(i));
+    }
+  }
+}
+
+void App::commit_mood(size_t i, const std::string& m) {
+  // the next track down the table with no mood, found before this one has its
+  long next = -1;
+  const auto at = std::find(rows_.begin(), rows_.end(), i);
+  if (at != rows_.end())
+    for (auto it = at + 1; it != rows_.end() && next < 0; ++it) {
+      const Track& o = cat.tracks[*it];
+      if (o.mood.empty() && !mood_pending_.count(cat.files[o.lead].path)) next = static_cast<long>(*it);
+    }
+  const Track& tr = cat.tracks[i];
+  const std::string lead = cat.files[tr.lead].path;
+  bool queued = false;
+  for (const MoodWrite& w : mood_queue_) queued = queued || w.lead == lead;
+  if (tr.own_mood != m || mood_pending_.count(lead)) {   // already its own: nothing to write
+    MoodWrite w{lead, m, {}};
+    for (size_t c : tr.copies) w.rels.push_back(cat.files[c].path);
+    if (queued)
+      for (MoodWrite& q : mood_queue_)
+        if (q.lead == lead) q.mood = m;   // typed again before it was written
+    if (!queued) mood_queue_.push_back(std::move(w));
+    mood_pending_[lead] = m;
+  }
+  const bool was_playing = player.playing();
+  edit_mood(next);
+  if (next >= 0) {
+    selected = next;
+    scroll_to_ = next;
+    if (was_playing) play_track(next, &rows_);
+  }
+}
+
+void App::take_mood(MoodDone d) {
+  // the chosen, open and playing tracks, by their lead files: folding again
+  // may number the tracks afresh
+  auto lead_of = [&](long ti) {
+    return ti >= 0 && ti < static_cast<long>(cat.tracks.size()) ? cat.files[cat.tracks[static_cast<size_t>(ti)].lead].path
+                                                                 : std::string();
+  };
+  const std::string sel = lead_of(selected), open = lead_of(mood_edit_), scroll = lead_of(scroll_to_);
+  for (FileRec& f : d.files) {
+    auto it = std::lower_bound(cat.files.begin(), cat.files.end(), f.path,
+                               [](const FileRec& r, const std::string& p) { return r.path < p; });
+    if (it == cat.files.end() || it->path != f.path) continue;   // gone meanwhile
+    it->size = f.size, it->stamp = f.stamp, it->mtime = f.mtime, it->media = std::move(f.media);
+  }
+  fold(cat);
+  std::string err;
+  if (!save(path, cat, err)) error = err;
+  loaded();
+  selected = sel.empty() ? -1 : track_of(sel);
+  mood_edit_ = open.empty() ? -1 : track_of(open);
+  scroll_to_ = scroll.empty() ? -1 : track_of(scroll);
+  // a newer mood typed for it meanwhile stays pending, its write queued
+  bool again = false;
+  for (const MoodWrite& w : mood_queue_) again = again || w.lead == d.lead;
+  if (!again) mood_pending_.erase(d.lead);
+  for (const std::string& p : d.problems) mood_problems_.push_back(p);
+}
+
 // ── tidying names (2026-12-06, names.hpp) ───────────────────────────────
 
 void App::tidy(const std::vector<size_t>& findings) {
-  if (tidying() || scanning() || cat.root.empty()) return;
+  if (tidying() || scanning() || writing_moods() || cat.root.empty()) return;
   namespace fs = std::filesystem;
   auto jobs = std::make_shared<std::vector<TidyJob>>();
   const std::string playing_path = player.path();

@@ -88,6 +88,17 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   Rehearsed on a store-shaped copy: 202 written, 193 renamed, every other
   tag the same by crate's reader and by ffprobe. Not yet run on the
   laptop's store -- the user's (TODO.md).
+- **Moods typed: BUILT 2026-12-06** (the user: "click the mood field in
+  the browser, type mood tag and press enter, this writes it to TREKK_MOOD,
+  then you can just go through and play the tracks as you go"; "if you
+  click off the cell closes"): LIBRARY's mood cell, README "Typing a mood".
+  Enter writes TREKK_MOOD into every copy in the background (a queue, a
+  track at a time), each file read again into the catalogue (`reread`,
+  `fold`); then the next track down the table with no mood opens, and
+  plays if one was playing. The player now reads a file whole into memory,
+  so the playing file is never held open (Windows would refuse the write).
+  `tests/test_mood.cpp` drives the window with ImGui's own key and mouse
+  events. Unused on the laptop yet (TODO.md).
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -102,7 +113,8 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   the user says go** for that step (docs/plan.md); TagLib is agreed
   (2026-12-06). What crate may write is `tagwrite.cpp`'s `writable()`: its
   own TREKK_ fields, and the title and artist (2026-12-06, for tidying
-  names) -- widen it only on the user's word. A rename is tidy's alone, and
+  names) -- widen it only on the user's word. A mood typed in LIBRARY is
+  written on Enter alone (the user's go, 2026-12-06), never on a click off. A rename is tidy's alone, and
   only of a file carrying the store's name for its old title. The reorganisation writes only into its NEW folder's
   copies, and never moves or deletes the old. Every tag write goes through `write_fields` (copy, write,
   check the audio, rename) -- never TagLib on an original directly. The library copy under

@@ -189,6 +189,7 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h,
       if (!app.rows().empty()) {  // the first row chosen, its track shown
         const size_t r = app.rows().front();
         app.selected = tab == 0 ? static_cast<long>(r) : app.report.findings[r].track;
+        if (tab == 0) app.edit_mood(static_cast<long>(r));   // and its mood cell open, as typing
       }
       for (int f = 0; f < 2; ++f) frame();
       const ImU32 g = theme(i).ground;

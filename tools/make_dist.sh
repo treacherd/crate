@@ -23,13 +23,16 @@ cp "$here/../precession/app/third_party/fonts/"*.ttf "$win/fonts/"
 printf '%s\r\n' \
   "crate: the DJ library -- every track once, its copies folded, its moods, months and shelves as views --" \
   "and the CDJ stick built from it. It writes its catalogue (crate.json), COPIES onto a stick when you" \
-  "build one, and into your audio files only when you say: tidy, under CHECKS > names to tidy." \
+  "build one, and into your audio files only when you say: a mood typed and Enter, or tidy (CHECKS)." \
   "" \
   "Double-click crate.exe (Windows asks once for an unsigned program: More info, then Run anyway)." \
   "Drop the library's folder (tracks) on the window: it reads every file and keeps the catalogue in" \
   "crate.json beside the program. Next time it opens with it; rescan reads only what changed." \
   "" \
-  "  LIBRARY   the tracks by mood, month or shelf; click a column to sort, type in filter to narrow" \
+  "  LIBRARY   the tracks by mood, month or shelf; click a column to sort, type in filter to narrow." \
+  "            Click a track's mood to type one (i-v): Enter writes it into the file (TREKK_MOOD) and" \
+  "            opens the next track down with no mood -- playing it, if one was playing. Esc, or a" \
+  "            click anywhere else, closes it with nothing written. Space still pauses meanwhile." \
   "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder," \
   "            a BPM tag off the tempo tactus counts, no BPM tag..." \
   "            names to tidy: each title down to the track's own name (an artist in front moved into" \

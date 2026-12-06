@@ -79,6 +79,11 @@ Catalogue scan(const std::string& root, const Catalogue* previous, int threads,
 // files -> tracks (scan does this; for a catalogue built otherwise)
 void fold(Catalogue& c);
 
+// one file read again in place, after crate wrote into it: its size, time
+// and tags (its folder facts and its tempo -- the same audio -- kept).
+// false, the record as it was, if it cannot be read
+bool reread(const std::string& root, FileRec& f);
+
 // artist + title + duration to 2 s, normalised; "" without artist or title
 std::string identity(const Tags& t, double seconds);
 

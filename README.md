@@ -38,7 +38,8 @@ With no command, or `crate window [CATALOGUE]`, it opens a **window** over the
 catalogue (`crate.json` beside the program unless one is named): drop the
 library's folder on it to read it. LIBRARY shows the tracks by a view -- all,
 by mood, by month, by shelf -- sorted by any column and narrowed by the
-filter, the chosen track's tags, copies and findings in a column at its right. CHECKS
+filter, the chosen track's tags, copies and findings in a column at its
+right; a click on a track's mood types one ("Typing a mood" below). CHECKS
 shows the report's findings by kind. STICK builds the CDJ stick ("The stick"
 below; `--stick DRIVE` opens on it). `--shot DIR` draws it into PNGs instead,
 every theme (how it is seen from a session with no screen). It opens in
@@ -198,8 +199,8 @@ to the same room) -- a name given by hand stays, and a name already taken
 is left, said. The store's names are composed Unicode (NFC), as
 `reorganise.py` made them; a tag may spell `ș` as `s` + a mark, so the
 match normalises with the system's own (Windows `NormalizeString`, macOS
-CoreFoundation). The playing file is left (Windows will not replace an
-open file): tidy again. The album and album artist are not touched, so the
+CoreFoundation). The playing file is left (a tidy may rename it, and the
+player plays it by name): tidy again. The album and album artist are not touched, so the
 folders stay. `crate tidy CATALOGUE` lists the same from a console, and
 `--go` writes it.
 
@@ -208,6 +209,34 @@ library copy's 202 tracks to tidy and 6 others: 202 written, 193 renamed
 (the other 9 changed only the artist), none failed; every file's audio the
 same, every other tag the same by crate's reader AND by ffprobe, the 6
 untouched; a second `crate tidy` found nothing.
+
+### Typing a mood
+
+The user, 2026-12-06: "click the mood field in the browser, type mood tag
+and press enter, this writes it to TREKK_MOOD, then you can just go through
+and play the tracks as you go" -- and "if you click off the cell closes,
+this will help a lot for systematic assignment on new months".
+
+In LIBRARY, a click on a track's mood opens it to type into, what it has
+selected. Only `i` and `v` can be typed (a capital comes out small);
+**Enter** writes it as TREKK_MOOD into every copy of the track, by
+`write_fields` (copy, write, check, replace) in the background, a track at a
+time -- `mood N` in the bar while they are written, the mood `dim` in its
+cell until it is, then the catalogue reads those files again and is saved.
+And the **next track down the table with no mood** opens, chosen and
+scrolled to, and plays if a track was playing: a new month is gone through
+by ear, a number and Enter per track, the list as sorted and filtered (a
+month's view, say); Space still pauses and plays while a cell is open. Enter on something that is not a mood (`vi`, `iiv`)
+leaves it open, `hot`; Enter on nothing, **Esc** or **a click anywhere
+else** closes it with nothing written. The mood it already has, typed
+again, writes nothing and moves on. A file not written is said in the bar
+(`N moods not written`, the files and why on hover), its mood as before.
+
+The player reads a track's file whole into memory and plays it from there,
+so the file is never held open while it plays and its tag can be written
+meanwhile -- Windows will not replace a file another program has open. If
+something else holds it a moment (OneDrive syncing it), the write tries
+again for ten seconds before it says so.
 
 ### The store
 
@@ -297,8 +326,10 @@ Spotify do: the speaker in the taskbar, followed when it is switched there
 (miniaudio moves a default-device stream itself). The volume is crate's
 own, a cube of the fader's travel (half way, -18 dB).
 
-How (`src/player.*`): a file is opened by a worker, so a track OneDrive
-keeps online comes down without stalling the window. An MP3 is opened with
+How (`src/player.*`): a file is read whole into memory by a worker, so a
+track OneDrive keeps online comes down without stalling the window, and the
+file is not held open while it plays (a mood can be typed into it, "Typing
+a mood" above). An MP3 is opened with
 a seek table (5-10 ms), without which a seek near the end of a long track
 took 240 ms -- miniaudio decodes from the start -- and with which it takes
 0.1 ms, so a seek is made in the audio callback itself between a 6 ms fade
