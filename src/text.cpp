@@ -1,8 +1,22 @@
 // text.cpp -- see text.hpp.
 #include "text.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <set>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>   // NormalizeString (normaliz)
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 
 namespace crate {
 
@@ -221,6 +235,46 @@ FolderFacts folder_facts(const std::string& rel) {
     if ((year_of(parts[i + 1]) || !month_of(parts[i + 1]).empty()) && !year_of(parts[i]) && month_of(parts[i]).empty())
       f.shelf = parts[i];
   return f;
+}
+
+std::string nfc(const std::string& s) {
+  if (std::all_of(s.begin(), s.end(), [](unsigned char c) { return c < 0x80; })) return s;
+#ifdef _WIN32
+  const int wn = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), nullptr, 0);
+  if (wn <= 0) return s;
+  std::wstring w(static_cast<size_t>(wn), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), wn);
+  int n = NormalizeString(NormalizationC, w.data(), wn, nullptr, 0);   // an estimate
+  for (int tries = 0; n > 0 && tries < 4; ++tries) {
+    std::wstring out(static_cast<size_t>(n), L'\0');
+    const int got = NormalizeString(NormalizationC, w.data(), wn, out.data(), n);
+    if (got > 0) {
+      out.resize(static_cast<size_t>(got));
+      const int k = WideCharToMultiByte(CP_UTF8, 0, out.data(), got, nullptr, 0, nullptr, nullptr);
+      std::string r(static_cast<size_t>(k > 0 ? k : 0), '\0');
+      if (k > 0) WideCharToMultiByte(CP_UTF8, 0, out.data(), got, r.data(), k, nullptr, nullptr);
+      return k > 0 ? r : s;
+    }
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) return s;
+    n = -got;   // the size it wants
+  }
+  return s;
+#elif defined(__APPLE__)
+  CFStringRef in = CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(s.data()),
+                                           static_cast<CFIndex>(s.size()), kCFStringEncodingUTF8, false);
+  if (!in) return s;
+  CFMutableStringRef m = CFStringCreateMutableCopy(nullptr, 0, in);
+  CFRelease(in);
+  if (!m) return s;
+  CFStringNormalize(m, kCFStringNormalizationFormC);
+  const CFIndex len = CFStringGetLength(m);
+  std::vector<char> buf(static_cast<size_t>(CFStringGetMaximumSizeForEncoding(len, kCFStringEncodingUTF8)) + 1);
+  const bool ok = CFStringGetCString(m, buf.data(), static_cast<CFIndex>(buf.size()), kCFStringEncodingUTF8);
+  CFRelease(m);
+  return ok ? std::string(buf.data()) : s;
+#else
+  return s;
+#endif
 }
 
 }  // namespace crate

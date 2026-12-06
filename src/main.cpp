@@ -1,7 +1,8 @@
 // main.cpp -- the crate command (docs/plan.md). It reads audio files and
-// writes a catalogue and a report. One command writes into an audio file:
-// tag, crate's own fields, into the file it is given (tagwrite.hpp: copy,
-// write, check the audio, rename). trywrite writes into copies, in a
+// writes a catalogue and a report. Two commands write into audio files:
+// tag, crate's own fields, into the file it is given, and tidy --go, the
+// title and artist tags (names.hpp) -- each by tagwrite.hpp: copy, write,
+// check, replace. trywrite writes into copies, in a
 // temporary folder. stick writes COPIES onto a stick (stick.hpp), never
 // into the library.
 #include <cctype>
@@ -17,6 +18,8 @@
 
 #include "catalogue.hpp"
 #include "checks.hpp"
+#include "labels.hpp"
+#include "names.hpp"
 #include "stick.hpp"
 #include "tagwrite.hpp"
 #ifdef CRATE_WINDOW
@@ -60,6 +63,7 @@ void usage() {
                "       crate show FILE\n"
                "       crate trywrite ROOT|FILE\n"
                "       crate tag FILE TREKK_NAME=VALUE...\n"
+               "       crate tidy CATALOGUE [--go]\n"
                "       crate stick STICK [--catalogue FILE] [--profile NAME|FILE] [--sync add|match|fresh] [--go]\n"
 #ifdef CRATE_WINDOW
                "       crate [window] [CATALOGUE] [--stick DRIVE] [--shot DIR] [--size WxH]\n"
@@ -85,12 +89,15 @@ void usage() {
                "window (or no command): the catalogue in a window (crate.json beside the program if\n"
                "none is named; drop a library's folder on it to read one). --shot DIR: PNGs of it.\n"
 #endif
+               "tidy: the names to tidy (title and artist tags: the track's own name only), as\n"
+               "CHECKS lists them; --go writes them into every copy, renaming each file that carries\n"
+               "the store's name for its old title. Rescan after.\n"
                "stick: the library's tracks onto a CDJ stick (a drive or folder) by a profile\n"
                "(tracks_data/sticks/NAME.toml; built in: everything -- shelf/year/month/mood/\n"
                "Artist - Title). Prints the plan; --go builds it. add writes what is new or changed,\n"
                "match also takes off what the profile no longer holds, fresh rewrites it all. Only\n"
                "files crate wrote (crate-stick.json on the stick) are ever replaced or taken off.\n"
-               "No other command writes to an audio file.\n");
+               "No other command writes to an audio file: tag, tidy --go.\n");
 }
 
 int write_report(const crate::Catalogue& c, const std::string& path) {
@@ -195,6 +202,51 @@ int tag(const std::vector<std::string>& a) {
     return 1;
   }
   return 0;
+}
+
+// crate tidy: the names to tidy, and with --go, tidied (names.hpp)
+int tidy(const std::vector<std::string>& a, const std::string& program) {
+  const bool go = a.size() > 3 && a[3] == "--go";
+  if (a.size() > 4 || (a.size() == 4 && !go)) {
+    usage();
+    return 2;
+  }
+  crate::Catalogue c;
+  std::string err;
+  if (!crate::load(a[2], c, err)) {
+    std::fprintf(stderr, "crate: %s\n", err.c_str());
+    return 1;
+  }
+  crate::Labels labels;
+  const std::string lf = crate::find_labels(a[2], program);
+  if (!lf.empty() && !crate::load_labels(lf, labels, err)) std::fprintf(stderr, "crate: labels: %s\n", err.c_str());
+  const crate::Report r = crate::check(c, &labels);
+  size_t tracks = 0, files = 0, written = 0, renamed = 0, problems = 0;
+  for (const crate::Finding& f : r.findings) {
+    if (f.kind != "names" || f.track < 0) continue;
+    ++tracks;
+    std::printf("%s\n", f.what.substr(0, f.what.find('\n')).c_str());
+    const size_t t = static_cast<size_t>(f.track);
+    for (const crate::TidyJob& j : crate::tidy_jobs(c, t, crate::label_for_names(c.tags(c.tracks[t]), &labels))) {
+      ++files;
+      if (!go) continue;
+      std::string to, why, note;
+      if (!crate::apply_tidy(c.root, j.rel, j.old_title, j.tidy, to, why, note)) {
+        ++problems;
+        std::printf("  FAILED %s: %s\n", j.rel.c_str(), why.c_str());
+        continue;
+      }
+      ++written;
+      if (to != j.rel) ++renamed, std::printf("  -> %s\n", to.c_str());
+      if (!note.empty()) ++problems, std::printf("  %s: %s\n", j.rel.c_str(), note.c_str());
+    }
+  }
+  if (go)
+    std::fprintf(stderr, "crate: %zu tracks, %zu files: %zu written, %zu renamed, %zu to look at -- rescan to read them\n",
+                 tracks, files, written, renamed, problems);
+  else
+    std::fprintf(stderr, "crate: %zu tracks to tidy (%zu files); --go writes them\n", tracks, files);
+  return problems ? 1 : 0;
 }
 
 // crate trywrite: the rehearsal (tagwrite.hpp) on every file crate writes
@@ -331,6 +383,7 @@ int main(int argc, char** argv) {
   const std::string cmd = a[1], target = a[2];
   if (cmd == "tag") return tag(a);
   if (cmd == "stick") return stick(a);
+  if (cmd == "tidy") return tidy(a, a[0]);
   std::string catalogue = "crate.json", report;
   bool again = false;
   int threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));

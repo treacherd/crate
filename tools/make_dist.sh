@@ -22,8 +22,8 @@ x86_64-w64-mingw32-strip -o "$win/crate.exe" "$here/build-win/crate.exe"
 cp "$here/../precession/app/third_party/fonts/"*.ttf "$win/fonts/"
 printf '%s\r\n' \
   "crate: the DJ library -- every track once, its copies folded, its moods, months and shelves as views --" \
-  "and the CDJ stick built from it. It never changes one of your audio files: it writes its catalogue" \
-  "(crate.json), and COPIES onto a stick when you build one." \
+  "and the CDJ stick built from it. It writes its catalogue (crate.json), COPIES onto a stick when you" \
+  "build one, and into your audio files only when you say: tidy, under CHECKS > names to tidy." \
   "" \
   "Double-click crate.exe (Windows asks once for an unsigned program: More info, then Run anyway)." \
   "Drop the library's folder (tracks) on the window: it reads every file and keeps the catalogue in" \
@@ -32,6 +32,9 @@ printf '%s\r\n' \
   "  LIBRARY   the tracks by mood, month or shelf; click a column to sort, type in filter to narrow" \
   "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder," \
   "            a BPM tag off the tempo tactus counts, no BPM tag..." \
+  "            names to tidy: each title down to the track's own name (an artist in front moved into" \
+  "            the artist tag; catalogue numbers, (Original Mix) and the like off). tidy writes the rows" \
+  "            shown -- type in filter to try one first -- and renames each file to match." \
   "  PLAYER    along the bottom, under every tab: double-click a track (or Enter) to play it, Space to" \
   "            pause; previous and next follow the list you played from; click or drag on the overview" \
   "            to move. It plays to Windows' default output -- the speaker in the taskbar -- and follows" \
@@ -61,6 +64,8 @@ printf '%s\r\n' \
   "                                           before crate ever writes a tag there" \
   "  crate tag FILE TREKK_MOOD=ii              writes crate's own fields into FILE (checked, then" \
   "                                           swapped in)" \
+  "  crate tidy crate.json [--go]             the names to tidy, as CHECKS lists them; --go writes" \
+  "                                           them all (then rescan)" \
   "  crate stick E:\\ [--profile NAME] [--sync add|match|fresh] [--go]" \
   "                                           the stick's plan, no window; --go builds it" > "$win/README.txt"
 (cd "$dist" && zip -qr crate-windows.zip crate-windows)

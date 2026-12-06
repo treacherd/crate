@@ -1,9 +1,11 @@
 // app.hpp -- crate's window, drawn with ImGui on the suite's look
 // (software/shared/look, the rules in software/precession/app/DESIGN.md).
-// Read-only, as the core is: it shows the catalogue and the checks, and the
-// one thing it writes is the catalogue -- after a rescan, and as tempos are
-// measured (tactus, tempo.hpp), which it does in the background for every
-// track not yet measured.
+// It shows the catalogue and the checks, and writes the catalogue -- after a
+// rescan, and as tempos are measured (tactus, tempo.hpp), which it does in
+// the background for every track not yet measured. Into the library it
+// writes one thing, on the user's word: CHECKS "names to tidy" (names.hpp,
+// 2026-12-06), the title and artist tags of the rows shown, each file
+// renamed to match where it carries the store's name.
 //
 // Three tabs. LIBRARY: the tracks by a view -- all, by mood, by month, by
 // shelf -- a group of the view chosen in the column, the group's tracks in a
@@ -36,6 +38,7 @@
 #include "catalogue.hpp"
 #include "checks.hpp"
 #include "labels.hpp"
+#include "names.hpp"
 #include "player.hpp"
 #include "stick.hpp"
 
@@ -85,6 +88,12 @@ class App {
   // a frame's housekeeping: a scan finished, tempos measured
   void pump();
   void draw(float scale);
+
+  // CHECKS "names to tidy": the tracks of the rows shown tidied (names.hpp),
+  // every copy, in the background; a rescan after. The playing file is left
+  // (Windows will not replace an open file): tidy again once it is not
+  void tidy(const std::vector<size_t>& findings);
+  bool tidying() const { return tidy_job_.valid(); }
 
   // the rows of the table as last drawn: tracks (LIBRARY) or findings (CHECKS)
   const std::vector<size_t>& rows() const { return rows_; }
@@ -171,6 +180,18 @@ class App {
   std::string build_result_;            // "built", "stopped", or why it failed; "" before one
   std::vector<std::string> problems_;   // the last build's
   int builds_ = 0;
+
+  // the tidy's: what to write, made on the window's thread; how it went
+  struct TidyRun {
+    std::atomic<size_t> done{0};
+    size_t total = 0, written = 0, renamed = 0;
+    std::vector<std::string> problems;   // "file: why"
+  };
+  std::future<void> tidy_job_;
+  std::shared_ptr<TidyRun> tidy_run_;
+  std::string tidy_result_;              // "tidied N" once one has run
+  std::vector<std::string> tidy_problems_;
+  void draw_tidy(const Theme& t, float scale);
 
   // the player's
   void draw_player(const Theme& t, float scale, float h);

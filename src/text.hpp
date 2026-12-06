@@ -16,6 +16,10 @@ std::string latin1_to_utf8(const std::string& s);
 std::string utf16_to_utf8(const std::string& s, bool big_endian);
 bool valid_utf8(const std::string& s);
 std::string trim(const std::string& s);
+// Unicode's composed form (NFC): "s" + a combining comma -> one "ș", as the
+// store's names were made (reorganise.py) -- tags may come either way.
+// Windows' and macOS's own normalisers; elsewhere, as it is
+std::string nfc(const std::string& s);
 
 // lowercased, punctuation to spaces, spaces collapsed: for comparing names
 // only -- the original text is what is stored

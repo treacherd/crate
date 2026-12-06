@@ -8,6 +8,8 @@
 #include <map>
 #include <set>
 
+#include "names.hpp"
+
 namespace crate {
 
 namespace {
@@ -42,13 +44,19 @@ const Kind kKinds[] = {
     {"mood-in-album", "mood as album", "A mood code where the release belongs: in the album tag, or as the name of the album's folder."},
     {"mood-maybe", "mood maybe", "A mood code inside a longer comment: not used, since the whole comment must be the code."},
     {"untagged", "untagged", "No artist or no title: the track cannot be matched to another copy by name."},
+    {"names", "names to tidy",
+     "A title carrying more than the track's own name -- an artist in front (Bandcamp's artist tag names whoever "
+     "sells the record, so the one in the title moves into the artist tag), a catalogue number, a vinyl side, "
+     "(Original Mix) -- or artists the old organiser joined with \"/ \". Each row: the name it would get, <-, "
+     "the name it has. tidy writes the title and artist tags of the rows shown, and renames each file that "
+     "carries the store's name for its old title."},
     {"no-mood", "no mood", "Neither the comment, crate's TREKK_MOOD field nor a mood folder gives a mood."},
     {"artists-joined", "artists joined", "Several artists in one artist tag, as the shops write them: split in the catalogue, the file left as it is."},
     {"bpm-off", "BPM off", "The BPM tag and the tempo tactus counts through the track differ by more than 1 bpm -- or the tag is double or half of it. Only tempos tactus held steady through half the track or more."},
     {"no-bpm", "no BPM", "No BPM tag; the tempo tactus counts is beside it, to fill it in with."}};
 const size_t kKindCount = sizeof kKinds / sizeof *kKinds;
 
-Report check(const Catalogue& c) {
+Report check(const Catalogue& c, const Labels* labels) {
   Report r;
   long ti = -1;  // the track being checked
   auto add = [&](const std::string& k, const std::string& w) { r.findings.push_back({k, w, ti}); };
@@ -112,6 +120,15 @@ Report check(const Catalogue& c) {
         add("mood-in-album", name(c, t) + ": filed in a folder named \"" + folder + "\"");
     }
     if (g.artist.empty() || g.title.empty()) add("untagged", c.files[t.lead].path + ": no " + (g.artist.empty() ? "artist" : "title"));
+    // the name: only the track's own (names.hpp)
+    if (!g.title.empty()) {
+      const Tidy n = tidy_name(g.artist, g.title, label_for_names(g, labels));
+      if (n.changed) {
+        std::string why;
+        for (const std::string& w : n.why) why += (why.empty() ? "" : ", ") + w;
+        add("names", n.artist + " - " + n.title + "  <-  " + name(c, t) + "\n" + why);
+      }
+    }
     if (t.artists.size() > 1) add("artists-joined", name(c, t) + " -> " + std::to_string(t.artists.size()) + " artists");
     // the BPM tag against the tempo tactus counts, where it held one
     measured += t.tempo.by != 0;

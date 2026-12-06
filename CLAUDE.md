@@ -79,6 +79,15 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   inside it CoreAudio does not answer, and it says "no audio") it played,
   paused, moved, changed track and ended. Unheard on the laptop
   (TODO.md). Intake is next.
+- **Names tidied: BUILT 2026-12-06** (the user: "all tracks should be
+  called only the name of the track"; "(Original Mix)" off -- "I've never
+  thought that added much in this scene"; Pattern073 is Ted Amber's, Venus
+  is Unknown's; the rule in crate, "Yes exactly"): `src/names.*`, CHECKS'
+  "names to tidy" and its **tidy**, `crate tidy`. README "Tidying names".
+  202 of 380 tracks on the library copy (140 for "(Original Mix)" alone).
+  Rehearsed on a store-shaped copy: 202 written, 193 renamed, every other
+  tag the same by crate's reader and by ffprobe. Not yet run on the
+  laptop's store -- the user's (TODO.md).
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -91,7 +100,10 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
 
 - **Nothing writes to one of the user's audio files, or moves one, until
   the user says go** for that step (docs/plan.md); TagLib is agreed
-  (2026-12-06). The reorganisation writes only into its NEW folder's
+  (2026-12-06). What crate may write is `tagwrite.cpp`'s `writable()`: its
+  own TREKK_ fields, and the title and artist (2026-12-06, for tidying
+  names) -- widen it only on the user's word. A rename is tidy's alone, and
+  only of a file carrying the store's name for its old title. The reorganisation writes only into its NEW folder's
   copies, and never moves or deletes the old. Every tag write goes through `write_fields` (copy, write,
   check the audio, rename) -- never TagLib on an original directly. The library copy under
   `software/tactus/train/data/tracks/` is READ ONLY in any case: tactus's

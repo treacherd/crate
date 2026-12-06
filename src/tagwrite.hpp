@@ -26,11 +26,17 @@ namespace crate {
 //   M4A             not yet: crate does not read M4A, so cannot check a write
 // crate's reader gives them back as Tags::extra "TXXX:NAME" (ID3) or "name"
 // (FLAC: Vorbis names are case-blind, and the reader lowercases them).
+// And two standard fields, by their names in Tags (2026-12-06, names.hpp:
+// the user's go to tidy names): "title" (TIT2, TITLE) and "artist" (TPE1,
+// ARTIST). An ID3v1 tag at the end keeps its own old copy: every reader,
+// crate's too, takes the ID3v2 one first. No other field is written.
 using Fields = std::vector<std::pair<std::string, std::string>>;
 
 // Sets each of `fields` in the file at `path` (UTF-8); an empty value removes
-// the field. false, with `err`, if the file is not one crate writes, cannot be
-// read or written, or its audio would change.
+// the field. false, with `err`, if a field is not one crate writes, the file
+// is not one crate writes, cannot be read or written, or the written copy
+// fails its check: the audio the same, every other tag the same as crate's
+// reader reads it, each field read back as written.
 bool write_fields(const std::string& path, const Fields& fields, std::string& err);
 
 // The fields as TagLib reads them back (its own view, to check a write by a

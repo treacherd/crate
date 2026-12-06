@@ -151,7 +151,7 @@ void App::loaded() {
   for (size_t i = 0; i < cat.tracks.size(); ++i)
     if (const LabelFound* f = labels.of(cat.tags(cat.tracks[i])))
       label_found_[i] = static_cast<long>(f - labels.found.data());
-  report = check(cat);
+  report = check(cat, &labels);
   ++version_;
   rows_key_.clear();
   groups_key_.clear();
@@ -257,6 +257,13 @@ void App::pump() {
     build_result_ = why.empty() ? "built" : why;
     problems_ = *build_problems_;
     ++builds_;  // the stick changed: planned again
+  }
+  if (tidying() && tidy_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    tidy_job_.get();
+    tidy_result_ = "tidied " + std::to_string(tidy_run_->written);
+    tidy_problems_ = tidy_run_->problems;
+    tidy_run_.reset();
+    rescan(cat.root);   // the files changed: read them again
   }
   if (measuring()) {
     const bool finished = tempo_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
@@ -517,6 +524,9 @@ void App::draw_bar(const Theme& t, float scale) {
   if (scanning()) {
     std::snprintf(b, sizeof b, "read %zu of %zu", done_ ? done_->load() : 0, total_ ? total_->load() : 0);
     mono(t, b, t.dim);
+  } else if (tidying()) {
+    std::snprintf(b, sizeof b, "tidy %zu of %zu", tidy_run_->done.load(), tidy_run_->total);
+    mono(t, b, t.dim);
   } else if (!cat.root.empty()) {
     if (kit::action(t, "rescan", false, 0, true)) rescan(cat.root);
     if (ImGui::IsItemHovered())
@@ -734,8 +744,8 @@ void App::draw_checks(const Theme& t, float scale) {
       if (kinds[k].second) kind = static_cast<int>(k);
   section(t, "kinds", ImVec2(col_w, avail.y), [&] {
     kit::heading(t, "CHECKS",
-                 "What is worth a look in the library, found by reading it: crate fixes nothing here. Writing tags "
-                 "and moving files wait on the plan's questions (docs/plan.md).");
+                 "What is worth a look in the library, found by reading it. crate fixes one kind, on your word: "
+                 "names to tidy (its tidy, over the list). The rest are for you to look at.");
     ImGui::Dummy(ImVec2(0, g.u));
     int clicked;
     draw_list(t, scale, kinds, kind >= 0 ? kinds[static_cast<size_t>(kind)].first : "", tips, clicked);
@@ -751,6 +761,7 @@ void App::draw_checks(const Theme& t, float scale) {
     kit::heading(t, head.c_str(), kind >= 0 ? kKinds[kind].about : nullptr);
     ImGui::SameLine(0, g.gap);
     mono(t, std::to_string(rows_.size()).c_str(), t.dim);
+    if (kind >= 0 && std::string(kKinds[kind].id) == "names") draw_tidy(t, scale);
     const float fw = 3 * g.knob;
     const float keep_y = ImGui::GetCursorPosY();
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - fw, head_y));
@@ -787,6 +798,94 @@ void App::draw_checks(const Theme& t, float scale) {
   ImGui::EndGroup();
   ImGui::SetCursorScreenPos(ImVec2(origin.x + col_w + g.region + main_w + g.region, origin.y));
   draw_track(t, scale, info_w, avail.y);
+}
+
+// ── tidying names (2026-12-06, names.hpp) ───────────────────────────────
+
+void App::tidy(const std::vector<size_t>& findings) {
+  if (tidying() || scanning() || cat.root.empty()) return;
+  namespace fs = std::filesystem;
+  auto jobs = std::make_shared<std::vector<TidyJob>>();
+  const std::string playing_path = player.path();
+  auto run = std::make_shared<TidyRun>();
+  for (size_t fi : findings) {
+    if (fi >= report.findings.size()) continue;
+    const Finding& f = report.findings[fi];
+    if (f.kind != "names" || f.track < 0) continue;
+    const size_t track = static_cast<size_t>(f.track);
+    for (TidyJob& j : tidy_jobs(cat, track, label_for_names(cat.tags(cat.tracks[track]), &labels))) {
+      const fs::path full = fs::u8path(cat.root) / fs::u8path(j.rel);
+      if (!playing_path.empty() && full == fs::u8path(playing_path))
+        run->problems.push_back(j.rel + ": playing, so left -- tidy again once another track plays");
+      else
+        jobs->push_back(std::move(j));
+    }
+  }
+  run->total = jobs->size();
+  tidy_run_ = run;
+  tidy_result_.clear();
+  tidy_problems_.clear();
+  tidy_job_ = std::async(std::launch::async, [root = cat.root, jobs, run] {
+    for (const TidyJob& j : *jobs) {
+      std::string to, err, note;
+      if (!apply_tidy(root, j.rel, j.old_title, j.tidy, to, err, note)) run->problems.push_back(j.rel + ": " + err);
+      else {
+        ++run->written;
+        if (to != j.rel) ++run->renamed;
+        if (!note.empty()) run->problems.push_back(j.rel + ": " + note);
+      }
+      ++run->done;
+    }
+  });
+}
+
+void App::draw_tidy(const Theme& t, float scale) {
+  const Grid g = grid(scale);
+  char b[96];
+  ImGui::SameLine(0, g.gap * 3);
+  if (tidying()) {
+    std::snprintf(b, sizeof b, "%zu of %zu", tidy_run_->done.load(), tidy_run_->total);
+    mono(t, b, t.dim);
+    return;
+  }
+  const bool can = !rows_.empty() && !scanning();
+  std::snprintf(b, sizeof b, "tidy %zu", rows_.size());
+  if (kit::action(t, b, false, 0, true) && can) ImGui::OpenPopup("tidy names");
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", !can ? (scanning() ? "Wait for the rescan." : "Nothing to tidy.")
+                                 : "Write each row's new title and artist into its track's files (every copy), and "
+                                   "rename each file that carries the store's name for its old title. Only the "
+                                   "rows shown: the filter narrows them. Each file is written as a copy and checked "
+                                   "-- the audio and every other tag the same -- before it replaces the original. "
+                                   "The library is read again after.");
+  if (!tidy_result_.empty()) {
+    ImGui::SameLine(0, g.gap * 2);
+    mono(t, tidy_result_.c_str(), t.dim);
+    if (!tidy_problems_.empty()) {
+      ImGui::SameLine(0, g.gap);
+      std::snprintf(b, sizeof b, "%zu to look at", tidy_problems_.size());
+      mono(t, b, t.hot);
+      if (ImGui::IsItemHovered()) {
+        std::string all;
+        for (size_t i = 0; i < tidy_problems_.size() && i < 30; ++i) all += tidy_problems_[i] + "\n";
+        ImGui::SetTooltip("%s", all.c_str());
+      }
+    }
+  }
+  // are you sure: the tags cannot be put back from here
+  if (ImGui::BeginPopupModal("tidy names", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::Text("Tidy the names of %zu tracks?", rows_.size());
+    ImGui::TextColored(v4(t.dim), "Their title and artist tags are rewritten, and their files renamed to match.");
+    ImGui::TextColored(v4(t.dim), "crate cannot put the old names back.");
+    ImGui::Dummy(ImVec2(0, g.u));
+    if (kit::action(t, "tidy", true, 0, true)) {
+      tidy(rows_);
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine(0, g.gap * 2);
+    if (kit::action(t, "cancel", false, 0, true)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
 }
 
 void App::draw_track(const Theme& t, float scale, float w, float h) {
@@ -840,8 +939,9 @@ void App::draw_track(const Theme& t, float scale, float w, float h) {
         std::string name = f.kind;
         for (size_t k = 0; k < kKindCount; ++k)
           if (f.kind == kKinds[k].id) name = kKinds[k].name;
-        const size_t colon = line.find(": ");
-        row("check", name + (colon == std::string::npos ? "" : ": " + line.substr(colon + 2)), false, t.hot);
+        const size_t colon = line.find(": "), arrow = line.find("  <-  ");
+        if (f.kind == "names" && arrow != std::string::npos) row("check", "tidy to " + line.substr(0, arrow), false, t.hot);
+        else row("check", name + (colon == std::string::npos ? "" : ": " + line.substr(colon + 2)), false, t.hot);
       }
     gap();
     // where it is filed

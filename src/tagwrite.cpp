@@ -48,14 +48,45 @@ TagLib::ID3v2::Version keep_version(const TagLib::ID3v2::Tag* t, bool had) {
   return had && t && t->header()->majorVersion() == 4 ? TagLib::ID3v2::v4 : TagLib::ID3v2::v3;
 }
 
-// the user text frames (TXXX) of an ID3v2 tag: each field set, or removed
+// the standard fields crate writes (2026-12-06, the user's go: names.hpp),
+// by their names in Tags: the ID3v2 frame and the Vorbis comment
+struct Standard {
+  const char* name;
+  const char* frame;
+  const char* vorbis;
+};
+const Standard kStandard[] = {{"title", "TIT2", "TITLE"}, {"artist", "TPE1", "ARTIST"}};
+
+const Standard* standard(const std::string& name) {
+  for (const Standard& s : kStandard)
+    if (name == s.name) return &s;
+  return nullptr;
+}
+
+// crate's own fields (TREKK_ and capitals) or a standard one: nothing else
+bool writable(const std::string& name) {
+  if (standard(name)) return true;
+  if (name.size() <= 6 || name.rfind("TREKK_", 0) != 0) return false;
+  return std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isupper(c) || std::isdigit(c) || c == '_'; });
+}
+
+// an ID3v2 tag's frames: each field set, or removed -- a standard one its
+// own frame (TIT2, TPE1), crate's a user text frame (TXXX)
 void set_id3(TagLib::ID3v2::Tag* t, const Fields& fields, TagLib::ID3v2::Version v) {
   for (const auto& [name, value] : fields) {
-    while (auto* f = TagLib::ID3v2::UserTextIdentificationFrame::find(t, str(name))) t->removeFrame(f);
-    if (value.empty()) continue;
     // 2.3 has no UTF-8: Latin-1 for plain ASCII, else UTF-16
     const auto enc = ascii(value) ? TagLib::String::Latin1
                      : v == TagLib::ID3v2::v4 ? TagLib::String::UTF8 : TagLib::String::UTF16;
+    if (const Standard* s = standard(name)) {
+      t->removeFrames(s->frame);
+      if (value.empty()) continue;
+      auto* f = new TagLib::ID3v2::TextIdentificationFrame(TagLib::ByteVector(s->frame), enc);
+      f->setText(str(value));
+      t->addFrame(f);
+      continue;
+    }
+    while (auto* f = TagLib::ID3v2::UserTextIdentificationFrame::find(t, str(name))) t->removeFrame(f);
+    if (value.empty()) continue;
     t->addFrame(new TagLib::ID3v2::UserTextIdentificationFrame(str(name), TagLib::StringList(str(value)), enc));
   }
 }
@@ -87,8 +118,10 @@ bool tag_copy(const fs::path& p, const std::string& ext, const Fields& fields, s
     if (!f.isValid()) return err = "TagLib cannot read it as FLAC", false;
     TagLib::Ogg::XiphComment* x = f.xiphComment(true);
     for (const auto& [name, value] : fields) {
-      x->removeFields(str(name));
-      if (!value.empty()) x->addField(str(name), str(value), true);
+      const Standard* s = standard(name);
+      const TagLib::String key = s ? TagLib::String(s->vorbis) : str(name);
+      x->removeFields(key);
+      if (!value.empty()) x->addField(key, str(value), true);
     }
     if (!f.save()) return err = "TagLib could not save it", false;
     return true;
@@ -138,9 +171,54 @@ bool replace(const fs::path& from, const fs::path& to, std::string& err) {
 
 }  // namespace
 
+namespace {
+
+// every tag but crate's own fields and the standard ones `written`, as
+// crate's reader read them ("TXXX:TREKK_" in ID3, "trekk_" in FLAC). A WAV's
+// INFO title or artist, read only where the ID3 tag has none, is passed
+// over with the field written: the ID3 one is then read first
+std::string others(const Tags& t, const Fields& written = {}) {
+  auto skip = [&](const std::string& f) {
+    for (const auto& w : written)
+      if (w.first == f) return true;
+    return false;
+  };
+  std::string s;
+  for (const char* f : Tags::kFields)
+    if (!skip(f)) s += std::string(f) + "=" + *t.field(f) + "\n";
+  for (const auto& c : t.comments) s += "comment:" + c + "\n";
+  for (const auto& [k, v] : t.extra)
+    if (k.rfind("TXXX:TREKK_", 0) != 0 && k.rfind("trekk_", 0) != 0 && !(skip("title") && k == "INFO:INAM") &&
+        !(skip("artist") && k == "INFO:IART"))
+      s += k + "=" + v + "\n";
+  return s + (t.art ? "art\n" : "");
+}
+
+std::string extra(const Tags& t, const std::string& key) {
+  for (const auto& [k, v] : t.extra)
+    if (k == key) return v;
+  return "";
+}
+
+// the first line that differs, for a report
+std::string first_difference(const std::string& a, const std::string& b) {
+  size_t i = 0;
+  while (i < a.size() && i < b.size() && a[i] == b[i]) ++i;
+  auto line = [&](const std::string& s) {
+    const size_t from = s.rfind('\n', i ? i - 1 : 0);
+    const size_t start = from == std::string::npos || i == 0 ? 0 : from + 1;
+    return s.substr(start, s.find('\n', start) - start);
+  };
+  return "\"" + line(a) + "\" became \"" + line(b) + "\"";
+}
+
+}  // namespace
+
 bool write_fields(const std::string& path, const Fields& fields, std::string& err) {
   const fs::path p = fs::u8path(path);
   const std::string ext = lower_ext(p);
+  for (const auto& f : fields)
+    if (!writable(f.first)) return err = "crate does not write \"" + f.first + "\" (its own fields, title and artist only)", false;
   Media before;
   if (!read_media(path, before)) return err = "cannot read it: " + before.error, false;
   if (before.audio.empty()) return err = "its audio could not be found, so a write could not be checked", false;
@@ -172,6 +250,19 @@ bool write_fields(const std::string& path, const Fields& fields, std::string& er
     return discard("the write would have changed the audio (" + before.audio.substr(0, 12) + " -> " +
                    (after.audio.empty() ? std::string("unreadable") : after.audio.substr(0, 12)) +
                    "): the original is left as it was");
+  // every other tag as it was, and each field read back as written
+  if (others(after.tags, fields) != others(before.tags, fields))
+    return discard("the write would have changed another tag: " +
+                   first_difference(others(before.tags, fields), others(after.tags, fields)) +
+                   ": the original is left as it was");
+  const bool id3 = ext != ".flac";
+  for (const auto& [name, value] : fields) {
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::string back = standard(name) ? *after.tags.field(name) : extra(after.tags, id3 ? "TXXX:" + name : lower);
+    if (back != value)
+      return discard(name + " read back as \"" + back + "\", not \"" + value + "\": the original is left as it was");
+  }
   if (!replace(tmp, p, why)) return discard(why);
   return true;
 }
@@ -205,38 +296,6 @@ Fields read_fields(const std::string& path, const std::vector<std::string>& name
   return out;
 }
 
-namespace {
-
-// every tag but crate's own fields, as crate's reader read them ("TXXX:TREKK_"
-// in ID3, "trekk_" in FLAC)
-std::string others(const Tags& t) {
-  std::string s;
-  for (const char* f : Tags::kFields) s += std::string(f) + "=" + *t.field(f) + "\n";
-  for (const auto& c : t.comments) s += "comment:" + c + "\n";
-  for (const auto& [k, v] : t.extra)
-    if (k.rfind("TXXX:TREKK_", 0) != 0 && k.rfind("trekk_", 0) != 0) s += k + "=" + v + "\n";
-  return s + (t.art ? "art\n" : "");
-}
-
-std::string extra(const Tags& t, const std::string& key) {
-  for (const auto& [k, v] : t.extra)
-    if (k == key) return v;
-  return "";
-}
-
-// the first line that differs, for a report
-std::string first_difference(const std::string& a, const std::string& b) {
-  size_t i = 0;
-  while (i < a.size() && i < b.size() && a[i] == b[i]) ++i;
-  auto line = [&](const std::string& s) {
-    const size_t from = s.rfind('\n', i ? i - 1 : 0);
-    const size_t start = from == std::string::npos || i == 0 ? 0 : from + 1;
-    return s.substr(start, s.find('\n', start) - start);
-  };
-  return "\"" + line(a) + "\" became \"" + line(b) + "\"";
-}
-
-}  // namespace
 
 std::string rehearse(const std::string& path, const std::string& scratch) {
   static const Fields kFields = {{"TREKK_MOOD", "ii"}, {"TREKK_MONTH", "2025-01"}};

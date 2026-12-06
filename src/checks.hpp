@@ -1,13 +1,14 @@
 // checks.hpp -- what is wrong, or worth a look, in a catalogue: the copies,
-// the moods, the tags. Read-only: a check finds, it never fixes (fixing
-// writes tags or moves files, which waits on TagLib and the user's answers,
-// docs/plan.md).
+// the moods, the tags. Read-only: a check finds, it never fixes. One kind
+// has a fix, made in the window on the user's word: "names", tidied by
+// names.hpp (2026-12-06).
 #pragma once
 
 #include <string>
 #include <vector>
 
 #include "catalogue.hpp"
+#include "labels.hpp"
 
 namespace crate {
 
@@ -31,6 +32,7 @@ struct Report {
   std::string text;     // Markdown: the summary, then each kind of finding
 };
 
-Report check(const Catalogue& c);
+// `labels`, where given, tell a label in the artist tag (names.hpp)
+Report check(const Catalogue& c, const Labels* labels = nullptr);
 
 }  // namespace crate

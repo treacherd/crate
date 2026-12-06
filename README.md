@@ -150,6 +150,65 @@ minutes.
 file, the same way; an empty value removes a field. Only crate's own
 fields: a name not starting TREKK_ is refused.
 
+Since 2026-12-06 the written copy is also checked against the original by
+crate's own reader -- every other tag the same, each field read back as
+written -- before it replaces it. And two standard fields can be written,
+for tidying names (below): the **title** (TIT2, TITLE) and the **artist**
+(TPE1, ARTIST). No other field is.
+
+### Tidying names
+
+The user, 2026-12-06: "all tracks should be called only the name of the
+track, even if the downloaded BC file has the artist name in the metadata
+name". `src/names.*` holds the rule, and CHECKS lists every track it would
+change as **names to tidy**: the name it would get, `<-`, the name it has.
+What comes off a title:
+
+- **an artist in front**, `Jyoel - Bungee Jumping`. Bandcamp's artist tag
+  names whoever SELLS the record -- the label (`Intelligent Sound`), or
+  every artist on the EP (`Jyoel ❃ Constand ❃ ...`) -- so the artist in the
+  title is the track's own and moves into the artist tag; one the tag
+  already names is only dropped. `Unknown` in front is an anonymous track:
+  its artist becomes `Unknown` where the artist tag is only the label
+  (Between Dimensions' Venus), else the tag stays (Ted Amber's Pattern073:
+  his own page, a self-release, is no label) -- the user's answers;
+- **a catalogue number** at either end: `[WNG009]`, `[PNH126]`, `JOKER002`;
+- **a vinyl side**: `A1.`, `B1)`;
+- **(Original Mix)**, `[Original Mix]`, `(Original)`, `- Original Mix` (the
+  user: "I've never thought that added much in this scene"); a remix's,
+  edit's or dub's name stays;
+- **the seller's name after the title**, `... - Selador`; quotes round the
+  whole title.
+
+And in the artist tag, the old organiser's `Paul Rudder/ Mike Sharon` (it
+split at commas and TagLib# wrote the names back joined by `/`) or `A ❃ B`
+becomes `Paul Rudder, Mike Sharon`; `20/20 Soundsystem` stays.
+
+The old C# organiser never touched a title: it named each file `NN - ` and
+the title as downloaded. Fixes made by hand in a file's NAME were lost when
+the store was built from the tags (`reorganise.py`), Jyoel's among them;
+tidying the tags fixes them for good, and the store's names follow.
+
+**tidy**, over the list, writes the title and artist of **the rows shown**
+(the filter narrows them: try one first) into every copy of each track,
+after an "are you sure", in the background; the library is read again
+after. Each file is renamed to match where it carries the store's name for
+its OLD title (`NN - Title.ext`, a clash's ` (2)` kept, a shortened name cut
+to the same room) -- a name given by hand stays, and a name already taken
+is left, said. The store's names are composed Unicode (NFC), as
+`reorganise.py` made them; a tag may spell `ș` as `s` + a mark, so the
+match normalises with the system's own (Windows `NormalizeString`, macOS
+CoreFoundation). The playing file is left (Windows will not replace an
+open file): tidy again. The album and album artist are not touched, so the
+folders stay. `crate tidy CATALOGUE` lists the same from a console, and
+`--go` writes it.
+
+Rehearsed 2026-12-06 on a store built as `reorganise.py` builds it from the
+library copy's 202 tracks to tidy and 6 others: 202 written, 193 renamed
+(the other 9 changed only the artist), none failed; every file's audio the
+same, every other tag the same by crate's reader AND by ffprobe, the 6
+untouched; a second `crate tidy` found nothing.
+
 ### The store
 
 From 2026-12-06 the library is one copy per track, filed

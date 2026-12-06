@@ -161,6 +161,11 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h,
     for (int tab = 0; tab < 3; ++tab) {
       app.want_tab = tab;
       if (tab == 0) app.by = 1, app.group = "ii";
+      if (tab == 1)   // the names to tidy, where there are any: the kind with an action
+        for (size_t k = 0; k < kKindCount; ++k)
+          if (std::string(kKinds[k].id) == "names")
+            for (const Finding& f : app.report.findings)
+              if (f.kind == "names") app.kind = static_cast<int>(k);
       if (tab == 2 && !stick.empty()) app.stick_to(stick);
       for (int f = 0; f < 3; ++f) app.want_tab = tab, frame();
       for (int f = 0; tab == 2 && app.stick_busy() && f < 600; ++f) {  // the plan, made in the background

@@ -34,11 +34,18 @@ add_library(crate_core STATIC
   src/checks.cpp
   src/tempo.cpp
   src/tagwrite.cpp
+  src/names.cpp
   src/stick.cpp
   src/player.cpp)
 target_include_directories(crate_core PUBLIC src)
 find_package(Threads REQUIRED)
 target_link_libraries(crate_core PUBLIC Threads::Threads)
+# Unicode normalisation (text.hpp nfc()): the systems' own
+if(WIN32)
+  target_link_libraries(crate_core PUBLIC normaliz)
+elseif(APPLE)
+  target_link_libraries(crate_core PUBLIC "-framework CoreFoundation")
+endif()
 
 # ── writing tags (src/tagwrite.*): TagLib 2.3.2, vendored (third_party/
 #    README.md), static, built with the formats crate files -- MP3, FLAC,
@@ -120,7 +127,7 @@ if(WIN32)
 endif()
 
 enable_testing()
-foreach(t test_media test_catalogue test_labels test_tagwrite test_stick)
+foreach(t test_media test_catalogue test_labels test_tagwrite test_stick test_names)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE crate_core)
   add_test(NAME ${t} COMMAND ${t})
