@@ -42,9 +42,12 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
 - **The store: REORGANISED BY A SCRIPT, 2026-12-06** -- the user: a one-off
   is a script, "not baking in functionality to the programme". The layout
   is README "The store"; `tracks_data/reorganise.py` builds it as a NEW
-  folder from the old (crate scan, crate tag, crate scan and a check of
-  every file). On the library copy into the scratchpad: 380 of 380
-  checked. Not yet run on the laptop: the user runs it (TODO.md). crate
+  folder from the old, ONE self-contained file (Python + mutagen; the
+  user asked for a script to download and run, not crate.exe): ID3v2
+  frames copied byte for byte, TXXX added, each copy checked before it is
+  placed. On the library copy into the scratchpad: 380 of 380, and crate's
+  scan of the result agrees on all 380; a test library of FLAC, AIFF, WAV
+  and awkward MP3s (no tag, APE, no padding, ID3v2.2, unsync) too. Not yet run on the laptop: the user runs it (TODO.md). crate
   reads TREKK_MONTH / TREKK_SHELF before the folders, and TREKK_MOOD
   where the Comment is silent, before a mood folder.
 - **Checked against `tracks_data/library_index.py`** on the library copy in

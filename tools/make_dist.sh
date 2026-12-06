@@ -50,6 +50,6 @@ printf '%s\r\n' \
   "                                           they were); your files are only read. Run it on tracks" \
   "                                           before crate ever writes a tag there" \
   "  crate tag FILE TREKK_MOOD=ii              writes crate's own fields into FILE (checked, then" \
-  "                                           swapped in); used by tracks_data\\reorganise.py" > "$win/README.txt"
+  "                                           swapped in)" > "$win/README.txt"
 (cd "$dist" && zip -qr crate-windows.zip crate-windows)
 echo "built: $dist/crate-windows.zip ($(du -h "$dist/crate-windows.zip" | cut -f1))"

@@ -187,7 +187,9 @@ just create a full copy of tracks and reorganise it fully in the format we
 want it in going forward? ... that can instead be the function of a simple
 script so we are not baking in functionality to the programme". So
 `tracks_data/reorganise.py` builds the store once, as a new folder beside
-the old, and crate starts from the result: its intake files new purchases
+the old -- one file needing only Python and mutagen, the user's ask ("an
+individual python script I can download and run") -- and crate starts from
+the result: its intake files new purchases
 by the same layout (README, "The store"). The month, shelf and mood the
 old folders held go into each file (TREKK_MONTH, TREKK_SHELF, TREKK_MOOD);
 the Comment keeps its mood for now.

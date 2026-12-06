@@ -159,12 +159,17 @@ characters) and kept short enough for its 260-character paths. New
 purchases go into `_inbox/` first.
 
 Getting there is a one-off, so it is a script and not part of crate:
-`tracks_data/reorganise.py SOURCE DEST [--go]` builds the store as a NEW
-folder, reading the old one only. It uses `crate scan` for the tracks and
-`crate tag` for the fields (month, shelf and mood, out of the folders and
-into each file), then `crate scan`s the new folder and checks every file
-against the old. On the library copy: 380 tracks into 267 artist folders,
-380 of 380 checked, 69 s.
+`tracks_data/reorganise.py SOURCE DEST [--go]`, ONE file that needs only
+Python and mutagen (the user: "an individual python script I can download
+and run"). It builds the store as a NEW folder, reading the old one only,
+and moves month, shelf and mood out of the folders into each file. In an
+ID3v2 tag it copies every frame byte for byte and adds the fields (mutagen
+merged a tagger's duplicate frames and copied ID3v1 into ID3v2 when it
+rebuilt the tag, so it only reads); a FLAC's comment is mutagen's. Each copy
+is checked against its original before it is placed. On the library copy:
+380 tracks into 267 artist folders, 380 of 380 checked -- and crate's own
+scan of the result agrees on all 380 (audio, every other tag, the fields,
+month, shelf and mood).
 
 ### Build
 
