@@ -38,8 +38,15 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   (TREKK_MOOD, TREKK_MONTH; the user's idea: the mood moves out of the
   Comment into TREKK_MOOD) by copy, write, check the audio, rename.
   `crate trywrite` rehearses it on copies: 380 of 380 library-copy files
-  passed. NOTHING yet writes to a library file: that comes with the
-  reorganisation (docs/plan.md, answered questions) and its dry run.
+  passed. `crate tag FILE TREKK_X=V` writes into a file (own fields only).
+- **The store: REORGANISED BY A SCRIPT, 2026-12-06** -- the user: a one-off
+  is a script, "not baking in functionality to the programme". The layout
+  is README "The store"; `tracks_data/reorganise.py` builds it as a NEW
+  folder from the old (crate scan, crate tag, crate scan and a check of
+  every file). On the library copy into the scratchpad: 380 of 380
+  checked. Not yet run on the laptop: the user runs it (TODO.md). crate
+  reads TREKK_MONTH / TREKK_SHELF before the folders, and TREKK_MOOD
+  where the Comment is silent, before a mood folder.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -52,7 +59,8 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
 
 - **Nothing writes to one of the user's audio files, or moves one, until
   the user says go** for that step (docs/plan.md); TagLib is agreed
-  (2026-12-06). Every tag write goes through `write_fields` (copy, write,
+  (2026-12-06). The reorganisation writes only into its NEW folder's
+  copies, and never moves or deletes the old. Every tag write goes through `write_fields` (copy, write,
   check the audio, rename) -- never TagLib on an original directly. The library copy under
   `software/tactus/train/data/tracks/` is READ ONLY in any case: tactus's
   training reads it.
@@ -62,8 +70,9 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   re-encode does, and is joined by artist + title + length (2 s) instead.
 - **The mood rule is library_index.py's**: the whole comment is one code
   i-v; `vi` is known and no mood; a code inside longer text is only a
-  "maybe"; a mood folder answers only where the comment is silent. Change
-  both together, or neither.
+  "maybe"; where the comment is silent, TREKK_MOOD answers, then a mood
+  folder (2026-12-06). Change both together, or neither. Retiring the
+  Comment's copy of the mood (the user's idea) is a later step.
 - **Raise `kReader` (src/catalogue.hpp) whenever a reader finds something
   new**: a rescan keeps an unchanged file's old reading otherwise. **Raise
   `kTempoBy` (src/tempo.hpp) whenever the tempo is counted differently**:

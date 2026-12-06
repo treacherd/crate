@@ -6,8 +6,9 @@
 // retagged copy), or when artist, title and duration (to 2 s) agree (a
 // re-download, a re-encode). A track takes its tags from its richest copy;
 // its mood from the comment (a copy filed outside a mood folder first),
-// else from a mood folder -- tracks_data/library_index.py's rules, so the
-// two can be checked against each other.
+// else from crate's own TREKK_MOOD field, else from a mood folder --
+// tracks_data/library_index.py's rules, so the two can be checked against
+// each other. Month and shelf: TREKK_MONTH / TREKK_SHELF, else the folders.
 //
 // Saved as JSON: the files with everything read from them (a rescan reads
 // again only what changed: path, size or time), and the tracks, derived.
@@ -45,6 +46,7 @@ struct Track {
   size_t lead = 0;        // the copy its tags come from
   std::vector<std::string> artists;
   std::string comment, mood, mood_from, mood_maybe, cdj_folder, month, shelf;
+  std::string own_mood;   // TREKK_MOOD, crate's own field (any copy's), i-v
   std::vector<std::string> months;
   Tempo tempo;            // its lead copy's, else any measured copy's
   long long added = 0;    // the earliest copy's time

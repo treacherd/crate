@@ -2,6 +2,7 @@
 #include "catalogue.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -86,6 +87,25 @@ bool richer(const FileRec& a, const FileRec& b) {
   return a.path.size() < b.path.size();
 }
 
+// one of crate's own fields as a copy carries it (tagwrite.hpp): "TXXX:NAME"
+// in ID3, "name" in a Vorbis comment
+std::string own_field(const Tags& t, const std::string& name) {
+  std::string low;
+  for (unsigned char ch : name) low += static_cast<char>(std::tolower(ch));
+  for (const auto& [k, v] : t.extra)
+    if (k == "TXXX:" + name || k == low) return v;
+  return "";
+}
+
+// "YYYY-MM", else ""
+std::string valid_month(const std::string& s) {
+  if (s.size() != 7 || s[4] != '-') return "";
+  for (size_t i : {0, 1, 2, 3, 5, 6})
+    if (!std::isdigit(static_cast<unsigned char>(s[i]))) return "";
+  const int m = std::stoi(s.substr(5));
+  return m >= 1 && m <= 12 ? s : "";
+}
+
 }  // namespace
 
 void fold(Catalogue& c) {
@@ -121,6 +141,7 @@ void fold(Catalogue& c) {
     // the comment: a filed copy's first (the original judgement), else any
     std::string filed_comment, any_comment;
     std::set<std::string> months;
+    std::string shelf_tag, shelf_folder;  // a copy's own field before any copy's folder
     t.added = lead.mtime;
     for (size_t i : t.copies) {
       const FileRec& f = c.files[i];
@@ -128,19 +149,37 @@ void fold(Catalogue& c) {
       if (!cm.empty() && f.folder.mood.empty() && filed_comment.empty()) filed_comment = cm;
       if (!cm.empty() && any_comment.empty()) any_comment = cm;
       if (is_mood(f.folder.mood) && t.cdj_folder.empty()) t.cdj_folder = f.folder.mood;
-      if (!f.folder.month.empty()) months.insert(f.folder.month);
-      if (t.shelf.empty()) t.shelf = f.folder.shelf;
+      // the month and shelf a copy's own fields name (TREKK_MONTH, TREKK_SHELF:
+      // written when the store was reorganised, or at intake), else its folders'
+      const std::string tag_month = valid_month(own_field(f.media.tags, "TREKK_MONTH"));
+      const std::string tag_shelf = own_field(f.media.tags, "TREKK_SHELF");
+      if (!tag_month.empty()) months.insert(tag_month);
+      else if (!f.folder.month.empty()) months.insert(f.folder.month);
+      if (shelf_tag.empty()) shelf_tag = tag_shelf;
+      if (t.own_mood.empty()) {
+        std::string m;
+        for (unsigned char ch : own_field(f.media.tags, "TREKK_MOOD")) m += static_cast<char>(std::tolower(ch));
+        if (is_mood(m)) t.own_mood = m;
+      }
+      if (shelf_folder.empty()) shelf_folder = f.folder.shelf;
       t.added = std::min(t.added, f.mtime);
       (f.folder.mood.empty() ? t.filed : t.in_mood) = true;
     }
+    t.shelf = !shelf_tag.empty() ? shelf_tag : shelf_folder;
     t.tempo = lead.tempo;
     for (size_t i : t.copies)
       if (t.tempo.by == 0 && c.files[i].tempo.by != 0) t.tempo = c.files[i].tempo;
     t.comment = !filed_comment.empty() ? filed_comment : any_comment;
     std::string tag_mood;
     mood_code(t.comment, tag_mood, t.mood_maybe);
-    t.mood = !tag_mood.empty() ? tag_mood : t.cdj_folder;
-    t.mood_from = !tag_mood.empty() ? "comment" : !t.cdj_folder.empty() ? "folder" : "";
+    // the comment first; where it is silent, crate's own field (written from
+    // the comment or the folder when the store was reorganised, or at
+    // intake), then the folder
+    t.mood = !tag_mood.empty() ? tag_mood : !t.own_mood.empty() ? t.own_mood : t.cdj_folder;
+    t.mood_from = !tag_mood.empty()      ? "comment"
+                  : !t.own_mood.empty()  ? "field"
+                  : !t.cdj_folder.empty() ? "folder"
+                                          : "";
     t.months.assign(months.begin(), months.end());
     if (!t.months.empty()) t.month = t.months.front();  // the earliest filed month
     c.tracks.push_back(std::move(t));
@@ -315,6 +354,9 @@ Json to_json(const Catalogue& c) {
     Json copies = Json::array();
     for (size_t i : t.copies) copies.push(c.files[i].path);
     r.set("copies", copies);
+    r.set("lead", c.files[t.lead].path);  // the copy its tags come from
+    if (!t.filed) r.set("filed", false);  // only in mood folders
+    if (!t.own_mood.empty()) r.set("own_mood", t.own_mood);
     tracks.push(r);
   }
   j.set("tracks", tracks);

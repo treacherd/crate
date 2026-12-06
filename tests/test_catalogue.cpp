@@ -105,6 +105,48 @@ int main() {
   crate::Catalogue newer = crate::scan(root.u8string(), &prev, 2);
   check(find(newer, "From the catalogue") == nullptr && find(newer, "Track"), "...unless the readers have changed since");
 
+  // the reorganised store: no month or shelf folders, the file's own fields
+  // say them (TREKK_MONTH, TREKK_SHELF); a field wins over a folder
+  {
+    const fs::path store = fs::temp_directory_path() / "crate_test_store";
+    fs::remove_all(store);
+    auto own = [](const std::string& name, const std::string& v) {
+      return F{"TXXX", text(0, name + std::string(1, '\0') + v)};
+    };
+    auto file = [&](const fs::path& p, const Bytes& b) {
+      fs::create_directories(p.parent_path());
+      write(p.string(), b);
+    };
+    file(store / "Artist/The EP/01 - Track.mp3",
+         cat({id3v23({{"TIT2", text(0, "Track")}, {"TPE1", text(0, "Artist")}, own("TREKK_MONTH", "2024-11"),
+                      own("TREKK_SHELF", "B - Minimal")}),
+              a1}));
+    file(store / "A - House/2025/25-03/Other/02 - Other.mp3",
+         cat({id3v23({{"TIT2", text(0, "Other")}, {"TPE1", text(0, "Other")}, own("TREKK_MONTH", "2024-12"),
+                      own("TREKK_SHELF", "B - Minimal")}),
+              a2}));
+    // TREKK_MOOD where the comment is silent; the comment where it speaks
+    file(store / "Quiet/04 - Quiet.mp3",
+         cat({id3v23({{"TIT2", text(0, "Quiet")}, {"TPE1", text(0, "Quiet")}, own("TREKK_MOOD", "iv")}), a3}));
+    file(store / "Loud/05 - Loud.mp3",
+         cat({id3v23({{"TIT2", text(0, "Loud")}, {"TPE1", text(0, "Loud")}, {"COMM", comm(0, "", "ii")},
+                      own("TREKK_MOOD", "iii")}),
+              a3b}));
+    file(store / "Bad/03 - Bad.mp3",
+         cat({id3v23({{"TIT2", text(0, "Bad")}, {"TPE1", text(0, "Bad")}, own("TREKK_MONTH", "2024-13")}), a4}));
+    const crate::Catalogue s = crate::scan(store.u8string(), nullptr, 2);
+    const crate::Track *s1 = find(s, "Track"), *s2 = find(s, "Other"), *s3 = find(s, "Bad");
+    check(s1 && s1->month == "2024-11" && s1->shelf == "B - Minimal", "month and shelf from the file's own fields");
+    check(s2 && s2->month == "2024-12" && s2->shelf == "B - Minimal", "the fields win over the folders");
+    check(s3 && s3->month.empty(), "a month that is no month is not taken");
+    const crate::Track *s4 = find(s, "Quiet"), *s5 = find(s, "Loud");
+    check(s4 && s4->mood == "iv" && s4->mood_from == "field", "TREKK_MOOD where the comment is silent");
+    check(s5 && s5->mood == "ii" && s5->mood_from == "comment", "the comment first where it speaks...");
+    const crate::Report sr = crate::check(s);
+    check(count(sr, "mood-disagrees") == 1, "...and the field against it is reported");
+    fs::remove_all(store);
+  }
+
   fs::remove_all(root);
   std::printf("%s\n", failures ? "FAILED" : "all passed");
   return failures ? 1 : 0;

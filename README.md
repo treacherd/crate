@@ -14,8 +14,10 @@ It takes in new purchases:
 Started 2026-12-05: the design is `docs/plan.md`. **The core is built and
 reads only** (2026-12-05): it catalogues a folder and reports on it; no
 command writes to or moves one of your audio files. **Tags can be written**
-(TagLib, 2026-12-06: "Writing tags" below), so far only in a rehearsal on
-copies.
+(TagLib, 2026-12-06: "Writing tags" below): `crate tag` writes crate's own
+fields into the file it is given. The library is reorganised into crate's
+store once, by a script outside it (`tracks_data/reorganise.py`, "The
+store" below).
 
 ```
 cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
@@ -26,6 +28,7 @@ crate tempo CATALOGUE [--again] [--threads N] [--report FILE]
 crate check CATALOGUE [--report FILE]
 crate show FILE
 crate trywrite ROOT|FILE
+crate tag FILE TREKK_NAME=VALUE...
 ```
 
 With no command, or `crate window [CATALOGUE]`, it opens a **window** over the
@@ -108,9 +111,12 @@ never written (yet: TagLib can now, once a label is to be written).
 
 crate reads tags with its own reader, and WRITES them with TagLib
 (`third_party/`, vendored 2026-12-06, the user's go): `src/tagwrite.*`. Its
-own fields so far are **TREKK_MOOD** (i-v) and **TREKK_MONTH** (YYYY-MM, the
-month a track was bought): in an MP3, WAV or AIFF an ID3v2 user text frame
-(TXXX) of that name, in a FLAC a Vorbis comment. No player has a field for
+own fields are **TREKK_MOOD** (i-v), **TREKK_MONTH** (YYYY-MM, the month a
+track was bought) and **TREKK_SHELF** ("A - House", "B - Minimal"): in an
+MP3, WAV or AIFF an ID3v2 user text frame (TXXX) of that name, in a FLAC a
+Vorbis comment. crate reads them back: month and shelf from the fields
+before the folders; the mood from the Comment, else TREKK_MOOD, else a mood
+folder (`library_index.py` the same). No player has a field for
 the month bought; a player or a CDJ ignores a field it does not know and
 leaves it be, so a file copied anywhere still says its month and mood.
 
@@ -130,6 +136,35 @@ and the copy is checked -- the audio unchanged, every other tag as crate's
 reader read it before, the fields read back by crate's reader and by TagLib.
 On the library copy (2026-12-06): **380 of 380 files passed**, in 2.5
 minutes.
+
+`crate tag FILE TREKK_MOOD=ii TREKK_MONTH=2025-01` writes them into one
+file, the same way; an empty value removes a field. Only crate's own
+fields: a name not starting TREKK_ is refused.
+
+### The store
+
+From 2026-12-06 the library is one copy per track, filed
+
+```
+<Album artist>/<Album>/<NN> - <Title>.mp3
+<Album artist>/<Title>.mp3            no album (no number either)
+```
+
+the album artist, else the first artist (split at "," and ";", never "/"
+or "&"); an album artist of three names or more, "VA" or "Various", is
+`Various Artists`; a mood code as the album tag counts as no album (a folder
+"ii" would read as a mood folder). Names are cleaned for Windows (no
+`<>:"/\|?*`, no leading dot, no trailing dot or space, no zero-width
+characters) and kept short enough for its 260-character paths. New
+purchases go into `_inbox/` first.
+
+Getting there is a one-off, so it is a script and not part of crate:
+`tracks_data/reorganise.py SOURCE DEST [--go]` builds the store as a NEW
+folder, reading the old one only. It uses `crate scan` for the tracks and
+`crate tag` for the fields (month, shelf and mood, out of the folders and
+into each file), then `crate scan`s the new folder and checks every file
+against the old. On the library copy: 380 tracks into 267 artist folders,
+380 of 380 checked, 69 s.
 
 ### Build
 

@@ -182,6 +182,16 @@ crate and `library_index.py` (they change together).
 TagLib is vendored (2026-12-06, `third_party/`), and writing proven on
 copies: `crate trywrite`, 380 of 380 library-copy files.
 
+**The reorganisation is a script, the user's call (2026-12-06):** "should I
+just create a full copy of tracks and reorganise it fully in the format we
+want it in going forward? ... that can instead be the function of a simple
+script so we are not baking in functionality to the programme". So
+`tracks_data/reorganise.py` builds the store once, as a new folder beside
+the old, and crate starts from the result: its intake files new purchases
+by the same layout (README, "The store"). The month, shelf and mood the
+old folders held go into each file (TREKK_MONTH, TREKK_SHELF, TREKK_MOOD);
+the Comment keeps its mood for now.
+
 The questions as first asked:
 
 1. The name: *crate* is a working one.

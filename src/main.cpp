@@ -1,6 +1,8 @@
 // main.cpp -- the crate command (docs/plan.md). It reads audio files and
-// writes a catalogue and a report, never one of your audio files: trywrite
-// writes into copies of them, in a temporary folder.
+// writes a catalogue and a report. One command writes into an audio file:
+// tag, crate's own fields, into the file it is given (tagwrite.hpp: copy,
+// write, check the audio, rename). trywrite writes into copies, in a
+// temporary folder.
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -55,6 +57,7 @@ void usage() {
                "       crate tempo CATALOGUE [--again] [--threads N] [--report FILE]\n"
                "       crate show FILE\n"
                "       crate trywrite ROOT|FILE\n"
+               "       crate tag FILE TREKK_NAME=VALUE...\n"
 #ifdef CRATE_WINDOW
                "       crate [window] [CATALOGUE] [--shot DIR] [--size WxH]\n"
 #endif
@@ -72,11 +75,14 @@ void usage() {
                "copied into a temporary folder, crate's fields are written into the copy, and the\n"
                "copy is checked: the audio unchanged, every other tag as it was, the fields read\n"
                "back. Your files are only read.\n"
+               "tag: writes crate's own fields (TREKK_MOOD, TREKK_MONTH, TREKK_SHELF...) into FILE;\n"
+               "an empty VALUE removes the field. Nothing else in the file changes, and the file is\n"
+               "replaced only once its audio is checked unchanged.\n"
 #ifdef CRATE_WINDOW
                "window (or no command): the catalogue in a window (crate.json beside the program if\n"
                "none is named; drop a library's folder on it to read one). --shot DIR: PNGs of it.\n"
 #endif
-               "No command writes to one of your audio files.\n");
+               "No other command writes to an audio file.\n");
 }
 
 int write_report(const crate::Catalogue& c, const std::string& path) {
@@ -155,6 +161,34 @@ int tempo(const std::string& catalogue, int threads, bool again, const std::stri
 
 }  // namespace
 
+// crate tag FILE NAME=VALUE...: crate's own fields only (TREKK_...), so a
+// typo cannot write a stray frame under a real tag's name
+int tag(const std::vector<std::string>& a) {
+  crate::Fields fields;
+  for (size_t i = 3; i < a.size(); ++i) {
+    const size_t eq = a[i].find('=');
+    const std::string name = a[i].substr(0, eq);
+    bool ok = eq != std::string::npos && name.size() > 6 && name.rfind("TREKK_", 0) == 0;
+    for (char ch : name) ok = ok && (std::isupper(static_cast<unsigned char>(ch)) || std::isdigit(static_cast<unsigned char>(ch)) || ch == '_');
+    if (!ok) {
+      std::fprintf(stderr, "crate tag: \"%s\" is not TREKK_NAME=VALUE (crate writes only its own fields)\n",
+                   a[i].c_str());
+      return 2;
+    }
+    fields.emplace_back(name, a[i].substr(eq + 1));
+  }
+  if (fields.empty()) {
+    usage();
+    return 2;
+  }
+  std::string err;
+  if (!crate::write_fields(a[2], fields, err)) {
+    std::fprintf(stderr, "crate tag: %s: %s\n", a[2].c_str(), err.c_str());
+    return 1;
+  }
+  return 0;
+}
+
 // crate trywrite: the rehearsal (tagwrite.hpp) on every file crate writes
 int trywrite(const std::string& root) {
   namespace fs = std::filesystem;
@@ -227,6 +261,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string cmd = a[1], target = a[2];
+  if (cmd == "tag") return tag(a);
   std::string catalogue = "crate.json", report;
   bool again = false;
   int threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));

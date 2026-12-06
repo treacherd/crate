@@ -38,11 +38,11 @@ const Kind kKinds[] = {
     {"unreadable", "unreadable", "Files crate could not read as audio: why is beside each."},
     {"copies", "filed twice", "The same audio filed more than once outside the mood folders (a mood-folder copy is the stick's, and no finding)."},
     {"same-track", "bought twice", "One track in different audio files -- a re-download or a re-encode, the same artist, title and length: keep one."},
-    {"mood-disagrees", "mood disagrees", "The comment's mood and the mood folder the track is filed under disagree. The comment wins in the catalogue."},
+    {"mood-disagrees", "mood disagrees", "The comment's mood and the mood folder the track is filed under, or crate's own TREKK_MOOD field, disagree. The comment wins in the catalogue."},
     {"mood-in-album", "mood as album", "A mood code where the release belongs: in the album tag, or as the name of the album's folder."},
     {"mood-maybe", "mood maybe", "A mood code inside a longer comment: not used, since the whole comment must be the code."},
     {"untagged", "untagged", "No artist or no title: the track cannot be matched to another copy by name."},
-    {"no-mood", "no mood", "Neither the comment nor a mood folder gives a mood."},
+    {"no-mood", "no mood", "Neither the comment, crate's TREKK_MOOD field nor a mood folder gives a mood."},
     {"artists-joined", "artists joined", "Several artists in one artist tag, as the shops write them: split in the catalogue, the file left as it is."},
     {"bpm-off", "BPM off", "The BPM tag and the tempo tactus counts through the track differ by more than 1 bpm -- or the tag is double or half of it. Only tempos tactus held steady through half the track or more."},
     {"no-bpm", "no BPM", "No BPM tag; the tempo tactus counts is beside it, to fill it in with."}};
@@ -57,7 +57,7 @@ Report check(const Catalogue& c) {
   for (const FileRec& f : c.files)
     if (!f.media.error.empty()) ++unreadable, add("unreadable", f.path + ": " + f.media.error);
 
-  size_t both = 0, mood_only = 0, filed_only = 0, with_mood = 0, from_comment = 0, from_folder = 0;
+  size_t both = 0, mood_only = 0, filed_only = 0, with_mood = 0, from_comment = 0, from_field = 0, from_folder = 0;
   size_t bpm = 0, key = 0, label = 0;
   size_t measured = 0, steady = 0, compared = 0, agree = 0;
   std::map<std::string, size_t> moods;
@@ -70,6 +70,7 @@ Report check(const Catalogue& c) {
     if (!t.mood.empty()) ++with_mood, ++moods[t.mood];
     from_comment += t.mood_from == "comment";
     from_folder += t.mood_from == "folder";
+    from_field += t.mood_from == "field";
     bpm += !g.bpm.empty(), key += !g.key.empty(), label += !g.label.empty();
 
     // copies beyond the one-filed-one-mood layout: the same audio filed twice
@@ -91,6 +92,8 @@ Report check(const Catalogue& c) {
     mood_code(t.comment, tag_mood, maybe);
     if (!tag_mood.empty() && !t.cdj_folder.empty() && tag_mood != t.cdj_folder)
       add("mood-disagrees", name(c, t) + ": comment " + tag_mood + ", filed under " + t.cdj_folder);
+    if (!tag_mood.empty() && !t.own_mood.empty() && tag_mood != t.own_mood)
+      add("mood-disagrees", name(c, t) + ": comment " + tag_mood + ", TREKK_MOOD " + t.own_mood);
     if (!t.mood_maybe.empty())
       add("mood-maybe", name(c, t) + ": \"" + t.mood_maybe + "\" inside the comment \"" + t.comment + "\" (not used)");
     if (t.mood.empty())
@@ -136,7 +139,8 @@ Report check(const Catalogue& c) {
   s += "- filed and in a mood folder " + std::to_string(both) + ", filed only " + std::to_string(filed_only) +
        ", in a mood folder only " + std::to_string(mood_only) + "\n";
   s += "- a mood: " + std::to_string(with_mood) + " (" + pct(with_mood, n) + "; from the comment " +
-       std::to_string(from_comment) + ", from the folder " + std::to_string(from_folder) + "):";
+       std::to_string(from_comment) + ", from TREKK_MOOD " + std::to_string(from_field) + ", from the folder " +
+       std::to_string(from_folder) + "):";
   for (auto& m : moods) s += " " + m.first + " " + std::to_string(m.second);
   s += "\n- tags: BPM " + pct(bpm, n) + ", key " + pct(key, n) + ", label " + pct(label, n) + "\n";
   if (measured)
