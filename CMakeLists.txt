@@ -5,10 +5,9 @@
 #   cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
 #   ctest --test-dir software/crate/build
 #
-# The core reads files and never writes them: tags by its own reader
-# (src/tags.*), each track's identity by hashing its compressed audio
-# (src/media.*), so it needs no third-party code. Writing tags waits on
-# TagLib, the user's call (docs/plan.md).
+# The core reads tags by its own reader (src/tags.*) and each track's
+# identity by hashing its compressed audio (src/media.*). Tags are WRITTEN by
+# TagLib (third_party/, the user's go 2026-12-06): src/tagwrite.*.
 cmake_minimum_required(VERSION 3.16)
 project(crate C CXX)
 
@@ -33,10 +32,36 @@ add_library(crate_core STATIC
   src/media.cpp
   src/catalogue.cpp
   src/checks.cpp
-  src/tempo.cpp)
+  src/tempo.cpp
+  src/tagwrite.cpp)
 target_include_directories(crate_core PUBLIC src)
 find_package(Threads REQUIRED)
 target_link_libraries(crate_core PUBLIC Threads::Threads)
+
+# ── writing tags (src/tagwrite.*): TagLib 2.3.2, vendored (third_party/
+#    README.md), static, built with the formats crate files -- MP3, FLAC,
+#    WAV/AIFF, M4A -- and its helper utfcpp from the copy beside it, never a
+#    system one. Its own targets keep their own flags ──
+set(TAGLIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/taglib-2.3.2)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_BINDINGS OFF CACHE BOOL "" FORCE)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WITH_ZLIB OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)  # TagLib's own tests (crate's are enable_testing() below)
+foreach(f ASF DSF MATROSKA MOD SHORTEN TRUEAUDIO)
+  set(WITH_${f} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(CMAKE_DISABLE_FIND_PACKAGE_utf8cpp TRUE)
+set(utf8cpp_INCLUDE_DIR ${TAGLIB_DIR}/3rdparty/utfcpp/source CACHE PATH "" FORCE)
+add_subdirectory(${TAGLIB_DIR} taglib EXCLUDE_FROM_ALL)
+# the headers include each other by bare name, as TagLib installs them
+set(TAGLIB_INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/taglib)
+foreach(d . toolkit mpeg mpeg/id3v2 mpeg/id3v2/frames mpeg/id3v1 ape flac ogg ogg/xiph
+          riff riff/wav riff/aiff mp4)
+  list(APPEND TAGLIB_INCLUDES ${TAGLIB_DIR}/taglib/${d})
+endforeach()
+target_include_directories(crate_core SYSTEM PRIVATE ${TAGLIB_INCLUDES})
+target_link_libraries(crate_core PUBLIC tag)
 
 # ── the tempo (src/tempo.*): tactus, the suite's beat detector, follows each
 #    track's beat (`crate tempo`); its miniaudio (precession's copy) decodes
@@ -92,7 +117,7 @@ if(WIN32)
 endif()
 
 enable_testing()
-foreach(t test_media test_catalogue test_labels)
+foreach(t test_media test_catalogue test_labels test_tagwrite)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE crate_core)
   add_test(NAME ${t} COMMAND ${t})

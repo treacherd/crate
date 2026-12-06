@@ -33,6 +33,13 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   purchase its album (else title) names; dim in the table, how sure on
   hover. Never written. Keep labels.py's `keys()` and labels.cpp's matching
   in step.
+- **Writing tags: TagLib VENDORED 2026-12-06** (the user's go,
+  `third_party/README.md`): `src/tagwrite.*` writes crate's own fields
+  (TREKK_MOOD, TREKK_MONTH; the user's idea: the mood moves out of the
+  Comment into TREKK_MOOD) by copy, write, check the audio, rename.
+  `crate trywrite` rehearses it on copies: 380 of 380 library-copy files
+  passed. NOTHING yet writes to a library file: that comes with the
+  reorganisation (docs/plan.md, answered questions) and its dry run.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -43,8 +50,10 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
 
 ## Rules
 
-- **Nothing writes to an audio file, or moves one, until the user says go**
-  and TagLib is agreed (docs/plan.md). The library copy under
+- **Nothing writes to one of the user's audio files, or moves one, until
+  the user says go** for that step (docs/plan.md); TagLib is agreed
+  (2026-12-06). Every tag write goes through `write_fields` (copy, write,
+  check the audio, rename) -- never TagLib on an original directly. The library copy under
   `software/tactus/train/data/tracks/` is READ ONLY in any case: tactus's
   training reads it.
 - **A track's identity is the SHA-1 of its stored audio** (MP3 frames,

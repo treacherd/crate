@@ -12,8 +12,10 @@ It takes in new purchases:
 - checks the library against the catalogue.
 
 Started 2026-12-05: the design is `docs/plan.md`. **The core is built and
-reads only** (2026-12-05): it catalogues a folder and reports on it; nothing
-it does writes to or moves an audio file.
+reads only** (2026-12-05): it catalogues a folder and reports on it; no
+command writes to or moves one of your audio files. **Tags can be written**
+(TagLib, 2026-12-06: "Writing tags" below), so far only in a rehearsal on
+copies.
 
 ```
 cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
@@ -23,6 +25,7 @@ crate scan ROOT [--catalogue FILE] [--report FILE] [--threads N]
 crate tempo CATALOGUE [--again] [--threads N] [--report FILE]
 crate check CATALOGUE [--report FILE]
 crate show FILE
+crate trywrite ROOT|FILE
 ```
 
 With no command, or `crate window [CATALOGUE]`, it opens a **window** over the
@@ -99,7 +102,34 @@ use it. On the library copy: 157 files tagged, 202 looked up.
 It finds `labels.json` beside the catalogue, else `tracks_data/labels.json`
 above the catalogue or the program (the repo's own, run from inside it);
 or drop one on the window, which keeps a copy beside the catalogue. Shown,
-never written: the tag waits for TagLib.
+never written (yet: TagLib can now, once a label is to be written).
+
+### Writing tags
+
+crate reads tags with its own reader, and WRITES them with TagLib
+(`third_party/`, vendored 2026-12-06, the user's go): `src/tagwrite.*`. Its
+own fields so far are **TREKK_MOOD** (i-v) and **TREKK_MONTH** (YYYY-MM, the
+month a track was bought): in an MP3, WAV or AIFF an ID3v2 user text frame
+(TXXX) of that name, in a FLAC a Vorbis comment. No player has a field for
+the month bought; a player or a CDJ ignores a field it does not know and
+leaves it be, so a file copied anywhere still says its month and mood.
+
+A write never touches the original until it is proven. The file is copied
+beside itself (`NAME.crate-tmp`, which no scan takes for a track), TagLib
+writes the copy, the copy's audio identity must equal the original's, and
+only then does the copy replace the original, in one rename. Only the tag
+written changes:
+- an MP3's ID3v2 tag keeps its version (2.4 stays 2.4; 2.3, 2.2 and a new
+  tag are written 2.3, which every CDJ reads);
+- an ID3v1 or APE tag at the end, a WAV's INFO chunk, the cover art and
+  every other frame stay as they are.
+
+`crate trywrite ROOT` rehearses it on real files without touching them: each
+is copied into a temporary folder, both fields are written into the copy,
+and the copy is checked -- the audio unchanged, every other tag as crate's
+reader read it before, the fields read back by crate's reader and by TagLib.
+On the library copy (2026-12-06): **380 of 380 files passed**, in 2.5
+minutes.
 
 ### Build
 
@@ -112,8 +142,8 @@ software/crate/tools/make_dist.sh     # both, then dist/crate-windows.zip
 ```
 
 `-DCRATE_WINDOW=OFF` builds the command without the window;
-`-DCRATE_TEMPO=OFF` builds it without tactus and miniaudio (no tempos). Both
-off, it needs no third-party code.
+`-DCRATE_TEMPO=OFF` builds it without tactus and miniaudio (no tempos).
+TagLib (`third_party/taglib-2.3.2/`) is always built in.
 
 `scan` reads every audio file under ROOT -- its tags, its length, and its
 **identity**, the SHA-1 of its stored audio, which retagging never changes --

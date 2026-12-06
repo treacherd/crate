@@ -22,7 +22,7 @@ x86_64-w64-mingw32-strip -o "$win/crate.exe" "$here/build-win/crate.exe"
 cp "$here/../precession/app/third_party/fonts/"*.ttf "$win/fonts/"
 printf '%s\r\n' \
   "crate: the DJ library, read -- every track once, its copies folded, its moods, months and shelves as views." \
-  "It READS only: it writes its catalogue (crate.json) and never touches an audio file." \
+  "It READS only: it writes its catalogue (crate.json) and never touches one of your audio files." \
   "" \
   "Double-click crate.exe (Windows asks once for an unsigned program: More info, then Run anyway)." \
   "Drop the library's folder (tracks) on the window: it reads every file and keeps the catalogue in" \
@@ -43,6 +43,11 @@ printf '%s\r\n' \
   "Every heading explains itself on hover. From a console:" \
   "  crate scan FOLDER --report report.md     the catalogue and a report, no window" \
   "  crate tempo crate.json                   the tempos, no window" \
-  "  crate show FILE                          what crate reads from one file, and its tempo" > "$win/README.txt"
+  "  crate show FILE                          what crate reads from one file, and its tempo" \
+  "  crate trywrite FOLDER                    a rehearsal of writing tags: each file is COPIED into a" \
+  "                                           temporary folder, crate's own fields written into the" \
+  "                                           copy, and the copy checked (audio and every other tag as" \
+  "                                           they were); your files are only read. Run it on tracks" \
+  "                                           before crate ever writes a tag there" > "$win/README.txt"
 (cd "$dist" && zip -qr crate-windows.zip crate-windows)
 echo "built: $dist/crate-windows.zip ($(du -h "$dist/crate-windows.zip" | cut -f1))"

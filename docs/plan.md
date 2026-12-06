@@ -144,6 +144,46 @@ the stick builds from views. Deleting is gated on its own terms
 
 ## Open questions, the user's
 
+**Answered 2026-12-06** (the user's words in quotes):
+1. The name: crate stays, "fine for now".
+2. Purchases land in the laptop's Downloads folder at first. Where the files
+   then live, and how `tracks/` is organised now that the folders no longer
+   organise anything: the user asked for a proposal -- OPEN.
+3. Month is "obviously important for actual performance, for finding the
+   most recent purchases easily", but it "could then be a stick function
+   instead now": the store need not be laid out by month.
+4. The stick: "mood within month for performance"; it does not need the
+   artist/album path.
+5. `vi` and `cri`-`crv`: "not used anymore, leave it out".
+6. The `Mood/` copies go "as soon as the folders are reorganised properly".
+
+Then, the same day: the store is `tracks/<Artist>/<Album>/` by album artist
+("sounds fine"); downloads arrive in different folders by site, so the user
+drops everything into an inbox inside `tracks/` and crate files from there;
+the shelf (A - House / B - Minimal) is kept as a field and a view; TagLib
+"yes", once explained again. The month goes into a tag of crate's own as
+well as the catalogue.
+
+**The mood, the user's idea (2026-12-06).** It moves out of the Comment into
+crate's own field, TREKK_MOOD ("we don't have to rely on comment anymore"):
+the existing moods are carried over from the Comment. At intake a new
+track's mood comes one of two ways:
+- **from the trekk app**, if the month's tracks were already reviewed there
+  (in the car): crate reads the review answers (`tracks_data/review/`) and
+  writes them -- the fast way. The answers are about SoundCloud tracks, so a
+  purchase is matched to one by artist and title;
+- **call and response in crate**: it steps through the inbox, plays each
+  track in a playback tile, asks the mood, and writes it as it is given.
+To settle when it is built: whether the Comment keeps its copy of the mood
+for a while (other readers -- `library_index.py`, the stick's older
+folders -- read it there), and the mood rule taking TREKK_MOOD first in both
+crate and `library_index.py` (they change together).
+
+TagLib is vendored (2026-12-06, `third_party/`), and writing proven on
+copies: `crate trywrite`, 380 of 380 library-copy files.
+
+The questions as first asked:
+
 1. The name: *crate* is a working one.
 2. Where purchases land, and where it runs. The audio is on the laptop; the
    catalogue in git reaches both machines.

@@ -1,5 +1,7 @@
-// main.cpp -- the crate command (docs/plan.md). Read-only: it reads audio
-// files and writes a catalogue and a report, never an audio file.
+// main.cpp -- the crate command (docs/plan.md). It reads audio files and
+// writes a catalogue and a report, never one of your audio files: trywrite
+// writes into copies of them, in a temporary folder.
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -12,6 +14,7 @@
 
 #include "catalogue.hpp"
 #include "checks.hpp"
+#include "tagwrite.hpp"
 #ifdef CRATE_WINDOW
 #include "../../precession/core/src/trekk_root.hpp"  // exe_path
 #include "window.hpp"
@@ -51,6 +54,7 @@ void usage() {
                "       crate check CATALOGUE [--report FILE]\n"
                "       crate tempo CATALOGUE [--again] [--threads N] [--report FILE]\n"
                "       crate show FILE\n"
+               "       crate trywrite ROOT|FILE\n"
 #ifdef CRATE_WINDOW
                "       crate [window] [CATALOGUE] [--shot DIR] [--size WxH]\n"
 #endif
@@ -64,11 +68,15 @@ void usage() {
                "tracks not yet measured (--again: all); saved into the catalogue as it goes, then\n"
                "the report, whose checks set the BPM tags against it.\n"
                "show: what crate reads from one file, and its tempo.\n"
+               "trywrite: a rehearsal of writing tags (TagLib). Each audio file under ROOT is\n"
+               "copied into a temporary folder, crate's fields are written into the copy, and the\n"
+               "copy is checked: the audio unchanged, every other tag as it was, the fields read\n"
+               "back. Your files are only read.\n"
 #ifdef CRATE_WINDOW
                "window (or no command): the catalogue in a window (crate.json beside the program if\n"
                "none is named; drop a library's folder on it to read one). --shot DIR: PNGs of it.\n"
 #endif
-               "Nothing is ever written to an audio file.\n");
+               "No command writes to one of your audio files.\n");
 }
 
 int write_report(const crate::Catalogue& c, const std::string& path) {
@@ -147,6 +155,49 @@ int tempo(const std::string& catalogue, int threads, bool again, const std::stri
 
 }  // namespace
 
+// crate trywrite: the rehearsal (tagwrite.hpp) on every file crate writes
+int trywrite(const std::string& root) {
+  namespace fs = std::filesystem;
+  std::vector<fs::path> files;
+  std::error_code ec;
+  const fs::path r = fs::u8path(root);
+  auto writable = [](const fs::path& p) {
+    std::string e = p.extension().u8string();
+    for (char& c : e) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return e == ".mp3" || e == ".flac" || e == ".wav" || e == ".aif" || e == ".aiff";
+  };
+  if (fs::is_regular_file(r, ec)) files.push_back(r);
+  else
+    for (auto it = fs::recursive_directory_iterator(r, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+      if (it->is_regular_file(ec) && writable(it->path())) files.push_back(it->path());
+  if (files.empty()) {
+    std::fprintf(stderr, "crate: no MP3, FLAC, WAV or AIFF files at %s\n", root.c_str());
+    return 1;
+  }
+  const fs::path scratch = fs::temp_directory_path() / "crate_trywrite";
+  fs::remove_all(scratch, ec);
+  fs::create_directories(scratch, ec);
+  if (ec) {
+    std::fprintf(stderr, "crate: no temporary folder: %s\n", ec.message().c_str());
+    return 1;
+  }
+  size_t passed = 0;
+  std::vector<std::pair<std::string, std::string>> failed;
+  for (size_t i = 0; i < files.size(); ++i) {
+    std::fprintf(stderr, "\rcrate: rehearsed %zu of %zu", i, files.size());
+    const std::string why = crate::rehearse(files[i].u8string(), scratch.u8string());
+    if (why.empty()) ++passed;
+    else failed.emplace_back(files[i].u8string(), why);
+  }
+  std::fprintf(stderr, "\rcrate: rehearsed %zu of %zu\n", files.size(), files.size());
+  fs::remove_all(scratch, ec);
+  std::printf("%zu of %zu files: written, the audio and every other tag as they were, the fields read back\n",
+              passed, files.size());
+  for (const auto& [f, why] : failed) std::printf("  FAILED %s: %s\n", f.c_str(), why.c_str());
+  return failed.empty() ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
   const std::vector<std::string> a = utf8_args(argc, argv);
 #ifdef CRATE_WINDOW
@@ -190,6 +241,7 @@ int main(int argc, char** argv) {
     }
   }
   if (cmd == "show") return show(target);
+  if (cmd == "trywrite") return trywrite(target);
   std::string err;
   if (cmd == "check") {
     crate::Catalogue c;
