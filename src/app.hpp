@@ -5,12 +5,15 @@
 // measured (tactus, tempo.hpp), which it does in the background for every
 // track not yet measured.
 //
-// Two tabs. LIBRARY: the tracks by a view -- all, by mood, by month, by
+// Three tabs. LIBRARY: the tracks by a view -- all, by mood, by month, by
 // shelf -- a group of the view chosen in the column, the group's tracks in a
 // table (sorted by any column, narrowed by the filter), the chosen track's
 // facts and copies under it. CHECKS: the kinds of finding in the column,
 // the chosen kind's findings in the table, the track a finding is about
-// under it.
+// under it. STICK (2026-12-06, stick.hpp): a profile, a way to sync and a
+// drive in the column; the plan in the table -- made in the background
+// whenever one of them changes, reading only -- and BUILD under it, the one
+// place the window writes anything but its catalogue: copies onto the stick.
 //
 // Everything is drawn from the App, never from a window, so --shot draws
 // what the window would (window.hpp).
@@ -27,6 +30,7 @@
 #include "catalogue.hpp"
 #include "checks.hpp"
 #include "labels.hpp"
+#include "stick.hpp"
 
 struct Theme;
 
@@ -41,7 +45,7 @@ class App {
   std::string error;      // why the last load or scan failed, if one did
 
   int theme_i = 0;
-  int tab = 0, want_tab = -1;   // 0 LIBRARY, 1 CHECKS
+  int tab = 0, want_tab = -1;   // 0 LIBRARY, 1 CHECKS, 2 STICK
   int by = 1;                   // the view: 0 all, 1 mood, 2 month, 3 shelf
   std::string group;            // the view's group chosen ("" = the first)
   int kind = -1;                // CHECKS: the kind chosen (-1 = the first found)
@@ -77,15 +81,35 @@ class App {
   // the rows of the table as last drawn: tracks (LIBRARY) or findings (CHECKS)
   const std::vector<size_t>& rows() const { return rows_; }
 
+  // STICK: the profiles found (stick.hpp), the one chosen, how to sync, and
+  // the drive or folder to build onto
+  std::vector<Profile> profiles;
+  std::vector<std::string> profile_errors;  // "file: why", for a profile that would not read
+  int profile_i = 0;
+  int sync_i = 0;               // 0 add, 1 match, 2 fresh
+  char stick_path[512] = {};
+  bool show_kept = false;       // the plan's kept files in the table too
+  void stick_to(const std::string& path);
+  // a plan being made or a build running
+  bool stick_busy() const { return plan_job_.valid() || build_job_.valid(); }
+  const StickPlan& stick_plan() const { return plan_; }
+
  private:
   void loaded();          // the catalogue changed: the report, the groups
   void draw_bar(const Theme& t, float scale);
   void draw_library(const Theme& t, float scale);
   void draw_checks(const Theme& t, float scale);
+  void draw_stick(const Theme& t, float scale);
+  void draw_build(const Theme& t, float scale, float h);
+  void find_sticks();     // the profiles again, and the drives
+  std::string plan_key() const;
   void draw_track(const Theme& t, float scale, float h);
   void draw_bpm(const Theme& t, const Track& tr);
+  // a column's list: each name with its count at the right (or `right`'s
+  // text, where given)
   void draw_list(const Theme& t, float scale, const std::vector<std::pair<std::string, size_t>>& items,
-                 const std::string& chosen, const std::vector<std::string>& tips, int& clicked);
+                 const std::string& chosen, const std::vector<std::string>& tips, int& clicked,
+                 const std::vector<std::string>* right = nullptr, const std::vector<bool>* hot = nullptr);
   std::string group_of(const Track& tr) const;
   void make_rows(int sort_col, bool ascending);
 
@@ -113,6 +137,24 @@ class App {
   double saved_at_ = 0;    // when measured tempos were last saved
   bool unsaved_ = false;
   void take_tempos(bool finished);
+
+  // STICK: the plan shown and the catalogue it was made against (a build
+  // writes from that one, whatever a rescan does meanwhile), the job making
+  // the next, the build running
+  std::vector<Drive> drives_;
+  double drives_at_ = -1e9;
+  int last_tab_ = -1;
+  StickPlan plan_;
+  std::shared_ptr<const Catalogue> plan_cat_;
+  std::string plan_key_, plan_job_key_;
+  std::future<StickPlan> plan_job_;
+  std::shared_ptr<const Catalogue> plan_job_cat_;
+  std::future<std::string> build_job_;
+  std::shared_ptr<StickProgress> build_pr_;
+  std::shared_ptr<std::vector<std::string>> build_problems_;
+  std::string build_result_;            // "built", "stopped", or why it failed; "" before one
+  std::vector<std::string> problems_;   // the last build's
+  int builds_ = 0;
 };
 
 }  // namespace crate

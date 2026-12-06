@@ -224,6 +224,10 @@ names, how it syncs) built onto it, and more than one profile can exist
 Also wanted: a **player tile** along the bottom, with a standard music
 player's controls (it serves intake's play-and-ask too).
 
+**The stick: BUILT 2026-12-06** (the user: "you continue"): `src/stick.*`,
+the STICK tab, `crate stick` -- README "The stick". Profiles are
+`tracks_data/sticks/NAME.toml`, `everything` the first.
+
 The questions as first asked:
 
 1. The name: *crate* is a working one.

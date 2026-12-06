@@ -8,9 +8,9 @@ namespace crate {
 
 // the window over the catalogue file (made by a rescan or a dropped folder
 // if it is not there yet)
-int run_window(const std::string& catalogue);
+int run_window(const std::string& catalogue, const std::string& stick = "");
 // PNGs of the window in DIR, LIBRARY and CHECKS in every theme, w x h
 // points at twice the pixels
-int run_shot(const std::string& catalogue, const std::string& dir, int w, int h);
+int run_shot(const std::string& catalogue, const std::string& dir, int w, int h, const std::string& stick = "");
 
 }  // namespace crate

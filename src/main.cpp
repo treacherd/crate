@@ -2,7 +2,8 @@
 // writes a catalogue and a report. One command writes into an audio file:
 // tag, crate's own fields, into the file it is given (tagwrite.hpp: copy,
 // write, check the audio, rename). trywrite writes into copies, in a
-// temporary folder.
+// temporary folder. stick writes COPIES onto a stick (stick.hpp), never
+// into the library.
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -16,6 +17,7 @@
 
 #include "catalogue.hpp"
 #include "checks.hpp"
+#include "stick.hpp"
 #include "tagwrite.hpp"
 #ifdef CRATE_WINDOW
 #include "../../precession/core/src/trekk_root.hpp"  // exe_path
@@ -58,8 +60,9 @@ void usage() {
                "       crate show FILE\n"
                "       crate trywrite ROOT|FILE\n"
                "       crate tag FILE TREKK_NAME=VALUE...\n"
+               "       crate stick STICK [--catalogue FILE] [--profile NAME|FILE] [--sync add|match|fresh] [--go]\n"
 #ifdef CRATE_WINDOW
-               "       crate [window] [CATALOGUE] [--shot DIR] [--size WxH]\n"
+               "       crate [window] [CATALOGUE] [--stick DRIVE] [--shot DIR] [--size WxH]\n"
 #endif
                "\n"
                "scan: reads every audio file under ROOT (tags, length, the audio's identity),\n"
@@ -82,6 +85,11 @@ void usage() {
                "window (or no command): the catalogue in a window (crate.json beside the program if\n"
                "none is named; drop a library's folder on it to read one). --shot DIR: PNGs of it.\n"
 #endif
+               "stick: the library's tracks onto a CDJ stick (a drive or folder) by a profile\n"
+               "(tracks_data/sticks/NAME.toml; built in: everything -- shelf/year/month/mood/\n"
+               "Artist - Title). Prints the plan; --go builds it. add writes what is new or changed,\n"
+               "match also takes off what the profile no longer holds, fresh rewrites it all. Only\n"
+               "files crate wrote (crate-stick.json on the stick) are ever replaced or taken off.\n"
                "No other command writes to an audio file.\n");
 }
 
@@ -232,16 +240,76 @@ int trywrite(const std::string& root) {
   return failed.empty() ? 0 : 1;
 }
 
+// crate stick STICK [--catalogue FILE] [--profile NAME|FILE] [--sync add|match|fresh] [--go]
+int stick(const std::vector<std::string>& a) {
+  std::string target = a[2], catalogue = "crate.json", profile = "everything", sync = "add";
+  bool go = false;
+  for (size_t i = 3; i < a.size(); ++i) {
+    if (a[i] == "--catalogue" && i + 1 < a.size()) catalogue = a[++i];
+    else if (a[i] == "--profile" && i + 1 < a.size()) profile = a[++i];
+    else if (a[i] == "--sync" && i + 1 < a.size()) sync = a[++i];
+    else if (a[i] == "--go") go = true;
+    else return usage(), 2;
+  }
+  if (sync != "add" && sync != "match" && sync != "fresh") return usage(), 2;
+  const crate::Sync s = sync == "add" ? crate::Sync::Add : sync == "match" ? crate::Sync::Match : crate::Sync::Fresh;
+  std::string err;
+  crate::Catalogue c;
+  if (!crate::load(catalogue, c, err)) return std::fprintf(stderr, "crate: %s\n", err.c_str()), 1;
+  crate::Profile p;
+  if (profile.find_first_of("/\\") != std::string::npos ||
+      (profile.size() > 5 && profile.substr(profile.size() - 5) == ".toml")) {
+    if (!crate::load_profile(profile, p, err)) return std::fprintf(stderr, "crate: %s: %s\n", profile.c_str(), err.c_str()), 1;
+  } else {
+    std::vector<std::string> errors;
+    bool found = false;
+    for (const crate::Profile& q : crate::find_profiles(catalogue, a[0], errors, c.root))
+      if (q.name == profile) p = q, found = true;
+    for (const std::string& e : errors) std::fprintf(stderr, "crate: %s\n", e.c_str());
+    if (!found) return std::fprintf(stderr, "crate: no stick profile called %s\n", profile.c_str()), 1;
+  }
+  const crate::StickPlan plan = crate::plan_stick(c, p, target, s);
+  using K = crate::StickItem;
+  for (const crate::StickItem& i : plan.items) {
+    if (i.kind == K::Keep) continue;
+    std::string what = i.path;
+    if (i.kind == K::Left && i.track >= 0) {
+      const crate::Tags& g = c.tags(c.tracks[static_cast<size_t>(i.track)]);
+      what = g.artist + " - " + g.title;
+    }
+    std::printf("%-10s %s%s%s\n", crate::kind_name(i.kind), what.c_str(), i.why.empty() ? "" : "  -- ", i.why.c_str());
+  }
+  std::printf("\n%s on %s (%s): add %zu, update %zu, take off %zu, keep %zu, stale %zu, in the way %zu, not placed %zu\n",
+              p.name.c_str(), target.c_str(), crate::sync_name(s), plan.count(K::Add), plan.count(K::Update),
+              plan.count(K::Remove), plan.count(K::Keep), plan.count(K::Stale), plan.count(K::Blocked), plan.count(K::Left));
+  std::printf("to write %.1f MB; free on the stick %.1f MB\n", static_cast<double>(plan.write) / (1 << 20),
+              static_cast<double>(plan.room) / (1 << 20));
+  if (!plan.error.empty()) return std::fprintf(stderr, "crate: %s\n", plan.error.c_str()), 1;
+  if (!go) {
+    std::printf("A plan only: nothing written. Again with --go to build it.\n");
+    return 0;
+  }
+  crate::StickProgress pr;
+  std::vector<std::string> problems;
+  const std::string why = crate::build_stick(plan, c, &pr, problems);
+  for (const std::string& x : problems) std::fprintf(stderr, "crate: %s\n", x.c_str());
+  if (!why.empty()) return std::fprintf(stderr, "crate: %s\n", why.c_str()), 1;
+  std::printf("built: %zu files, %.1f MB written%s\n", pr.done.load(), static_cast<double>(pr.bytes.load()) / (1 << 20),
+              problems.empty() ? "" : " -- with problems (above)");
+  return problems.empty() ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
   const std::vector<std::string> a = utf8_args(argc, argv);
 #ifdef CRATE_WINDOW
   if (a.size() < 2 || a[1] == "window" || (a[1].size() > 5 && a[1].substr(a[1].size() - 5) == ".json")) {
     // the catalogue beside the program unless one is named: a double-click
     // on Windows starts it wherever the shortcut says
-    std::string catalogue = (trekk::exe_path().parent_path() / "crate.json").u8string(), shot;
+    std::string catalogue = (trekk::exe_path().parent_path() / "crate.json").u8string(), shot, stick;
     int w = 1280, h = 800;
     for (size_t i = a.size() > 1 && a[1] == "window" ? 2 : 1; i < a.size(); ++i) {
       if (a[i] == "--shot" && i + 1 < a.size()) shot = a[++i];
+      else if (a[i] == "--stick" && i + 1 < a.size()) stick = a[++i];
       else if (a[i] == "--size" && i + 1 < a.size()) {
         if (std::sscanf(a[++i].c_str(), "%dx%d", &w, &h) != 2 || w < 640 || h < 400) {
           usage();
@@ -253,7 +321,7 @@ int main(int argc, char** argv) {
         return 2;
       }
     }
-    return shot.empty() ? crate::run_window(catalogue) : crate::run_shot(catalogue, shot, w, h);
+    return shot.empty() ? crate::run_window(catalogue, stick) : crate::run_shot(catalogue, shot, w, h, stick);
   }
 #endif
   if (a.size() < 3) {
@@ -262,6 +330,7 @@ int main(int argc, char** argv) {
   }
   const std::string cmd = a[1], target = a[2];
   if (cmd == "tag") return tag(a);
+  if (cmd == "stick") return stick(a);
   std::string catalogue = "crate.json", report;
   bool again = false;
   int threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));

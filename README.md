@@ -17,7 +17,8 @@ command writes to or moves one of your audio files. **Tags can be written**
 (TagLib, 2026-12-06: "Writing tags" below): `crate tag` writes crate's own
 fields into the file it is given. The library is reorganised into crate's
 store once, by a script outside it (`tracks_data/reorganise.py`, "The
-store" below).
+store" below). **The CDJ stick is built** (2026-12-06, "The stick" below):
+copies onto a drive, by a profile.
 
 ```
 cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
@@ -29,6 +30,7 @@ crate check CATALOGUE [--report FILE]
 crate show FILE
 crate trywrite ROOT|FILE
 crate tag FILE TREKK_NAME=VALUE...
+crate stick STICK [--catalogue FILE] [--profile NAME|FILE] [--sync add|match|fresh] [--go]
 ```
 
 With no command, or `crate window [CATALOGUE]`, it opens a **window** over the
@@ -36,7 +38,8 @@ catalogue (`crate.json` beside the program unless one is named): drop the
 library's folder on it to read it. LIBRARY shows the tracks by a view -- all,
 by mood, by month, by shelf -- sorted by any column and narrowed by the
 filter, the chosen track's tags, copies and findings under the table. CHECKS
-shows the report's findings by kind. `--shot DIR` draws it into PNGs instead,
+shows the report's findings by kind. STICK builds the CDJ stick ("The stick"
+below; `--stick DRIVE` opens on it). `--shot DIR` draws it into PNGs instead,
 every theme (how it is seen from a session with no screen). The window
 measures the tempo of every track not yet measured, in the background, and
 saves each as it comes ("tempo N of M" in the bar).
@@ -174,6 +177,46 @@ is checked against its original before it is placed. On the library copy:
 380 tracks into 267 artist folders, 380 of 380 checked -- and crate's own
 scan of the result agrees on all 380 (audio, every other tag, the fields,
 month, shelf and mood).
+
+### The stick
+
+The stick is no longer a copy of the library's folders but, the user's
+words, "a transient construction of a cross section of my library": a
+PROFILE written onto a drive. The built-in one, `everything`, is every
+month and both shelves:
+
+```
+<shelf>/<YYYY>/<YY-MM>/<mood>/<Artist> - <Title>.mp3      A/2026/26-06/ii/Abo - Hold Up.mp3
+```
+
+no number in the name (a CDJ lists a folder by name); a track with no mood
+in `x unknown` (after `v`); a clash numbered `(2)`; names safe on FAT32. A
+profile is a small file, `tracks_data/sticks/NAME.toml` (copy
+`everything.toml`; or a `sticks/` folder beside the catalogue): which
+months (or the latest N), shelves and moods, the folders and the file name
+as templates. crate lists every profile it finds.
+
+A build is planned first, against what is on the stick: add (new), update
+(changed in the library), take off, keep, stale, in the way, not placed --
+nothing is written until `build`. Three ways to sync:
+- **add**: write what is new or changed; take nothing off (a track whose
+  mood changed is then there twice, its old copy *stale*);
+- **match**: the stick exactly the profile -- also takes off what crate
+  wrote that the profile no longer holds;
+- **fresh**: takes off everything crate wrote, then writes it all again.
+
+crate keeps a list of what it wrote, `crate-stick.json` at the stick's root,
+and **only ever replaces or takes off a file on that list**: anything else on
+the stick is left, and a file crate did not write where a track should go
+keeps that track off ("in the way"). Each file is written beside its place
+and renamed in, the list saved as it goes, so a stop or a pulled stick
+leaves only whole files. It refuses a stick inside the library (or the
+library inside the stick), and one without room. The library is only read.
+
+Tested (`tests/test_stick.cpp`, 38 checks) and on the library copy: 380
+files, 6.3 GB, onto a FAT32 volume (a disk image on the Mac) -- every name
+taken, every copy byte-identical, a second plan keeping all 380. Not yet on
+a real stick in a CDJ.
 
 ### Build
 

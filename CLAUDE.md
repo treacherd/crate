@@ -63,7 +63,12 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   minimal folder, specific sets functionality isn't needed".
   `tracks_data/rename_shelves.py` rewrites TREKK_SHELF in place, the same
   way (`kReader` 4). The stick's answers and the player tile: docs/plan.md,
-  "The stick, and the shelves"; the stick is next.
+  "The stick, and the shelves".
+- **The stick: BUILT 2026-12-06** (the user: "you continue"), `src/stick.*`,
+  the window's STICK tab, `crate stick`: a PROFILE (`tracks_data/sticks/`,
+  `everything` built in) planned against the stick, then built -- add /
+  match / fresh. README "The stick". Not yet in a CDJ: the user's first
+  build is the test (TODO.md). The player tile is next.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -95,6 +100,9 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   new**: a rescan keeps an unchanged file's old reading otherwise. **Raise
   `kTempoBy` (src/tempo.hpp) whenever the tempo is counted differently**:
   a tempo is kept by audio across rescans and readers otherwise.
+- **The stick: only files on its `crate-stick.json` are ever replaced or
+  taken off**, never anything else on the drive; never inside the library.
+  A stick's copies are the library's bytes -- no tag is written on a stick.
 - Catalogues and reports from runs go in `build/` (ignored), never in git,
   until the plan's question 2 says where the real one lives.
 - **See the window with `--shot`**: `build/crate window build/library.json

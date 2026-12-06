@@ -3,8 +3,10 @@
 #include "window.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <thread>
 #include <vector>
 
 #include "app.hpp"
@@ -25,7 +27,7 @@ namespace {
 App* g_app = nullptr;
 }
 
-int run_window(const std::string& catalogue) {
+int run_window(const std::string& catalogue, const std::string& stick) {
   if (!glfwInit()) {
     std::fprintf(stderr, "crate: no window: GLFW would not start (a desktop session is needed)\n");
     return 1;
@@ -54,6 +56,7 @@ int run_window(const std::string& catalogue) {
   App app;
   g_app = &app;
   if (!app.open(catalogue)) std::fprintf(stderr, "crate: %s\n", app.error.c_str());
+  if (!stick.empty()) app.stick_to(stick), app.want_tab = 2;
   app.measure();  // the tempos of tracks not yet measured, in the background
   glfwSetDropCallback(win, [](GLFWwindow*, int n, const char** paths) {
     if (n <= 0 || !g_app) return;
@@ -113,7 +116,7 @@ int run_window(const std::string& catalogue) {
   return 0;
 }
 
-int run_shot(const std::string& catalogue, const std::string& dir, int w, int h) {
+int run_shot(const std::string& catalogue, const std::string& dir, int w, int h, const std::string& stick) {
   App app;
   if (!app.open(catalogue)) {
     std::fprintf(stderr, "crate: %s\n", app.error.c_str());
@@ -138,6 +141,7 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h)
       io.Fonts->SetTexID((ImTextureID)0x5eed);
     }
     io.DeltaTime = 1.0f / 60.0f;
+    app.pump();  // a stick's plan, made in the background
     ImGui::NewFrame();
     app.draw(1.0f);
     ImGui::Render();
@@ -148,10 +152,15 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h)
   for (int i = 0; i < theme_count(); ++i) {
     app.theme_i = i;
     apply_theme(i, 1.0f);
-    for (int tab = 0; tab < 2; ++tab) {
+    for (int tab = 0; tab < 3; ++tab) {
       app.want_tab = tab;
       if (tab == 0) app.by = 1, app.group = "ii";
+      if (tab == 2 && !stick.empty()) app.stick_to(stick);
       for (int f = 0; f < 3; ++f) app.want_tab = tab, frame();
+      for (int f = 0; tab == 2 && app.stick_busy() && f < 600; ++f) {  // the plan, made in the background
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        frame();
+      }
       if (!app.rows().empty()) {  // the first row chosen, its track shown
         const size_t r = app.rows().front();
         app.selected = tab == 0 ? static_cast<long>(r) : app.report.findings[r].track;
@@ -163,7 +172,7 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h)
       soft_render(ImGui::GetDrawData(), atlas, aw, ah, static_cast<int>(w * fb), static_cast<int>(h * fb), fb, px);
       std::string name = theme(i).name;
       std::replace(name.begin(), name.end(), ' ', '_');
-      const std::string out = dir + "/" + std::to_string(i + 1) + "_" + name + (tab == 0 ? "_library" : "_checks") + ".png";
+      const std::string out = dir + "/" + std::to_string(i + 1) + "_" + name + (tab == 0 ? "_library" : tab == 1 ? "_checks" : "_stick") + ".png";
       stbi_write_png(out.c_str(), static_cast<int>(w * fb), static_cast<int>(h * fb), 4, px.data(),
                      static_cast<int>(w * fb) * 4);
       std::printf("%s\n", out.c_str());

@@ -21,8 +21,9 @@ mkdir -p "$win/fonts"
 x86_64-w64-mingw32-strip -o "$win/crate.exe" "$here/build-win/crate.exe"
 cp "$here/../precession/app/third_party/fonts/"*.ttf "$win/fonts/"
 printf '%s\r\n' \
-  "crate: the DJ library, read -- every track once, its copies folded, its moods, months and shelves as views." \
-  "It READS only: it writes its catalogue (crate.json) and never touches one of your audio files." \
+  "crate: the DJ library -- every track once, its copies folded, its moods, months and shelves as views --" \
+  "and the CDJ stick built from it. It never changes one of your audio files: it writes its catalogue" \
+  "(crate.json), and COPIES onto a stick when you build one." \
   "" \
   "Double-click crate.exe (Windows asks once for an unsigned program: More info, then Run anyway)." \
   "Drop the library's folder (tracks) on the window: it reads every file and keeps the catalogue in" \
@@ -31,6 +32,11 @@ printf '%s\r\n' \
   "  LIBRARY   the tracks by mood, month or shelf; click a column to sort, type in filter to narrow" \
   "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder," \
   "            a BPM tag off the tempo tactus counts, no BPM tag..." \
+  "  STICK     the CDJ stick: pick a profile (everything: shelf\\year\\month\\mood\\Artist - Title.mp3)," \
+  "            add / match / fresh, and the stick; the plan shows what a build would do, nothing is" \
+  "            written until build. Only files crate wrote (crate-stick.json on the stick) are ever" \
+  "            replaced or taken off. More profiles: tracks_data\\sticks\\NAME.toml in the repo (copy" \
+  "            everything.toml), or a sticks folder beside crate.exe. Eject the stick before pulling it." \
   "" \
   "Once it has read the library it counts every track's tempo with tactus, in the background, a few" \
   "at a time (tempo N of M at the top; a first run takes a while, after that only new tracks)." \
@@ -50,6 +56,8 @@ printf '%s\r\n' \
   "                                           they were); your files are only read. Run it on tracks" \
   "                                           before crate ever writes a tag there" \
   "  crate tag FILE TREKK_MOOD=ii              writes crate's own fields into FILE (checked, then" \
-  "                                           swapped in)" > "$win/README.txt"
+  "                                           swapped in)" \
+  "  crate stick E:\\ [--profile NAME] [--sync add|match|fresh] [--go]" \
+  "                                           the stick's plan, no window; --go builds it" > "$win/README.txt"
 (cd "$dist" && zip -qr crate-windows.zip crate-windows)
 echo "built: $dist/crate-windows.zip ($(du -h "$dist/crate-windows.zip" | cut -f1))"

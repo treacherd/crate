@@ -33,7 +33,8 @@ add_library(crate_core STATIC
   src/catalogue.cpp
   src/checks.cpp
   src/tempo.cpp
-  src/tagwrite.cpp)
+  src/tagwrite.cpp
+  src/stick.cpp)
 target_include_directories(crate_core PUBLIC src)
 find_package(Threads REQUIRED)
 target_link_libraries(crate_core PUBLIC Threads::Threads)
@@ -117,7 +118,7 @@ if(WIN32)
 endif()
 
 enable_testing()
-foreach(t test_media test_catalogue test_labels test_tagwrite)
+foreach(t test_media test_catalogue test_labels test_tagwrite test_stick)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE crate_core)
   add_test(NAME ${t} COMMAND ${t})

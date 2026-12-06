@@ -75,7 +75,8 @@ const char* kViews[] = {"all", "mood", "month", "shelf"};
 // ── the catalogue ────────────────────────────────────────────────────────
 
 App::~App() {
-  if (measure_) measure_->stop = true;  // the job's future then waits a block of audio at most
+  if (measure_) measure_->stop = true;   // the job's future then waits a block of audio at most
+  if (build_pr_) build_pr_->stop = true; // a build stops after the block it is writing
 }
 
 bool App::open(const std::string& catalogue) {
@@ -101,6 +102,7 @@ bool App::open(const std::string& catalogue) {
     if (!found.empty()) use_labels(found, false);
   }
   loaded();
+  find_sticks();
   return true;
 }
 
@@ -230,6 +232,17 @@ void App::take_tempos(bool finished) {
 }
 
 void App::pump() {
+  if (plan_job_.valid() && plan_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    plan_ = plan_job_.get();
+    plan_cat_ = plan_job_cat_;
+    plan_key_ = plan_job_key_;
+  }
+  if (build_job_.valid() && build_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    const std::string why = build_job_.get();
+    build_result_ = why.empty() ? "built" : why;
+    problems_ = *build_problems_;
+    ++builds_;  // the stick changed: planned again
+  }
   if (measuring()) {
     const bool finished = tempo_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     take_tempos(finished);
@@ -375,7 +388,8 @@ void App::draw_bpm(const Theme& t, const Track& tr) {
 }
 
 void App::draw_list(const Theme& t, float scale, const std::vector<std::pair<std::string, size_t>>& items,
-                    const std::string& chosen, const std::vector<std::string>& tips, int& clicked) {
+                    const std::string& chosen, const std::vector<std::string>& tips, int& clicked,
+                    const std::vector<std::string>* right, const std::vector<bool>* hot) {
   const Grid g = grid(scale);
   const float lh = ImGui::GetFrameHeight();
   clicked = -1;
@@ -391,13 +405,17 @@ void App::draw_list(const Theme& t, float scale, const std::vector<std::pair<std
     if (on) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + lh), kit::alpha(t.accent, 0.75f), t.rounding);
     else if (hov) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + lh), t.step_off, t.rounding);
     const ImVec2 ts = ImGui::CalcTextSize(items[i].first.c_str());
-    const bool empty = items[i].second == 0;
-    dl->AddText(ImVec2(p.x + 2 * g.u, p.y + (lh - ts.y) * 0.5f), on || hov ? t.text : empty ? kit::alpha(t.dim, 0.5f) : t.dim,
-                items[i].first.c_str());
+    const bool empty = items[i].second == 0 && !right;
+    const bool is_hot = hot && i < hot->size() && (*hot)[i];
     ImFont* mf = t.mono ? t.mono : ImGui::GetFont();
     const float msz = mf->FontSize * ImGui::GetIO().FontGlobalScale;
-    const std::string n = std::to_string(items[i].second);
+    const std::string n = right && i < right->size() ? (*right)[i] : std::to_string(items[i].second);
     const ImVec2 ns = mf->CalcTextSizeA(msz, 1e9f, 0, n.c_str());
+    // the name, cut short of the figure at the right (its whole self in the tooltip)
+    dl->PushClipRect(p, ImVec2(p.x + w - 4 * g.u - ns.x, p.y + lh), true);
+    dl->AddText(ImVec2(p.x + 2 * g.u, p.y + (lh - ts.y) * 0.5f),
+                is_hot ? t.hot : on || hov ? t.text : empty ? kit::alpha(t.dim, 0.5f) : t.dim, items[i].first.c_str());
+    dl->PopClipRect();
     dl->AddText(mf, msz, ImVec2(p.x + w - 2 * g.u - ns.x, p.y + (lh - ns.y) * 0.5f), on ? t.text : t.dim, n.c_str());
     if (hov && i < tips.size() && !tips[i].empty()) ImGui::SetTooltip("%s", tips[i].c_str());
   }
@@ -416,8 +434,8 @@ void App::draw(float scale) {
   draw_bar(t, scale);
   ImGui::Dummy(ImVec2(0, g.u - ImGui::GetStyle().ItemSpacing.y));
   if (ImGui::BeginTabBar("tabs")) {
-    const char* tabs[] = {"LIBRARY", "CHECKS"};
-    for (int i = 0; i < 2; ++i) {
+    const char* tabs[] = {"LIBRARY", "CHECKS", "STICK"};
+    for (int i = 0; i < 3; ++i) {
       const ImGuiTabItemFlags f = want_tab == i ? ImGuiTabItemFlags_SetSelected : 0;
       if (ImGui::BeginTabItem(tabs[i], nullptr, f)) {
         tab = i;
@@ -428,8 +446,11 @@ void App::draw(float scale) {
   }
   want_tab = -1;
   ImGui::Dummy(ImVec2(0, g.region - 2 * ImGui::GetStyle().ItemSpacing.y));
+  if (tab == 2 && last_tab_ != 2) find_sticks();  // profiles edited, a stick put in, meanwhile
+  last_tab_ = tab;
   if (tab == 0) draw_library(t, scale);
-  else draw_checks(t, scale);
+  else if (tab == 1) draw_checks(t, scale);
+  else draw_stick(t, scale);
   ImGui::End();
   if (t.font) ImGui::PopFont();
 }
@@ -798,6 +819,341 @@ void App::draw_track(const Theme& t, float scale, float h) {
         const size_t colon = first.find(": ");
         row(x, "check", name + (colon == std::string::npos ? "" : ": " + first.substr(colon + 2)), false, t.hot);
       }
+  });
+}
+
+// ── STICK ────────────────────────────────────────────────────────────────
+
+namespace {
+
+std::string human(long long b) {
+  if (b < 0) return "?";
+  char s[32];
+  if (b >= (1LL << 30)) std::snprintf(s, sizeof s, "%.1f GB", static_cast<double>(b) / (1LL << 30));
+  else std::snprintf(s, sizeof s, "%.0f MB", static_cast<double>(b) / (1LL << 20));
+  return s;
+}
+
+double seconds_now() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+const char* const kSyncTips[] = {
+    "ADD: write what is new or changed, and take nothing off. Quick, before a gig. A track whose mood "
+    "changed is then on the stick twice -- its old copy listed as stale until a match.",
+    "MATCH: make the stick exactly the profile. Writes what is new or changed, and takes off what crate "
+    "wrote that the profile no longer holds: a track moved to another mood, or left out. Only files crate "
+    "wrote are ever taken off.",
+    "FRESH: take off everything crate wrote, then write it all again. Slow: for a stick you no longer "
+    "trust. Files crate did not write are left."};
+
+const char* kind_tip(StickItem::Kind k) {
+  switch (k) {
+    case StickItem::Add: return "Not on the stick yet: written.";
+    case StickItem::Update: return "On the stick, but not as the library has it now (or fresh): written again.";
+    case StickItem::Remove: return "Written by crate, but no longer in the profile there: taken off.";
+    case StickItem::Keep: return "On the stick as the library has it: left.";
+    case StickItem::Stale: return "Written by crate, no longer in the profile there, and left (add takes nothing off): a match takes it off.";
+    case StickItem::Blocked: return "A file crate did not write sits where this track goes: it is never replaced, so the track is not written. Move the file off the stick, or rename it.";
+    case StickItem::Left: return "In the profile but not placed: a track needs a shelf and a month (TREKK_SHELF, TREKK_MONTH) -- a download still in _inbox, say.";
+  }
+  return "";
+}
+
+std::string profile_sig(const Profile& p) {
+  std::string s = p.folders + "|" + p.name_as + "|" + p.no_mood + "|" + std::to_string(p.last);
+  for (const auto* v : {&p.months, &p.shelves, &p.moods}) {
+    s += "|";
+    for (const std::string& x : *v) s += x + ",";
+  }
+  return s;
+}
+
+}  // namespace
+
+void App::stick_to(const std::string& p) { std::snprintf(stick_path, sizeof stick_path, "%s", p.c_str()); }
+
+void App::find_sticks() {
+  const std::string keep =
+      profile_i >= 0 && profile_i < static_cast<int>(profiles.size()) ? profiles[static_cast<size_t>(profile_i)].name : "";
+  profile_errors.clear();
+  profiles = find_profiles(path, trekk::exe_path().u8string(), profile_errors, cat.root);
+  profile_i = 0;
+  for (size_t i = 0; i < profiles.size(); ++i)
+    if (profiles[i].name == keep) profile_i = static_cast<int>(i);
+  drives_ = removable_drives();
+  drives_at_ = seconds_now();
+  ++builds_;  // looked at again: planned again
+}
+
+std::string App::plan_key() const {
+  if (profile_i < 0 || profile_i >= static_cast<int>(profiles.size())) return "";
+  const Profile& p = profiles[static_cast<size_t>(profile_i)];
+  // not the catalogue's version: measured tempos reload it, and change nothing on a stick
+  return p.name + "|" + p.file + "|" + profile_sig(p) + "|" + std::to_string(sync_i) + "|" + stick_path + "|" +
+         cat.root + "|" + cat.scanned + "|" + std::to_string(cat.files.size()) + "|" + std::to_string(builds_);
+}
+
+void App::draw_stick(const Theme& t, float scale) {
+  const Grid g = grid(scale);
+  const ImGuiStyle& st = ImGui::GetStyle();
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  const float col_w = 60 * g.u;
+  const float build_h = ImGui::GetTextLineHeightWithSpacing() * 3 + st.WindowPadding.y * 2;
+  const float main_w = avail.x - col_w - g.region;
+  using K = StickItem;
+
+  // the drives, looked at every two seconds: one put in or pulled out is planned again
+  if (seconds_now() - drives_at_ > 2.0 && !build_job_.valid()) {
+    std::vector<Drive> d = removable_drives();
+    bool changed = d.size() != drives_.size();
+    for (size_t i = 0; !changed && i < d.size(); ++i) changed = d[i].path != drives_[i].path;
+    drives_ = std::move(d);
+    drives_at_ = seconds_now();
+    if (changed) ++builds_;
+  }
+  // a plan for what is chosen now, in the background, unless the stick is being written
+  const std::string key = plan_key();
+  if (!key.empty() && key != plan_key_ && !plan_job_.valid() && !build_job_.valid()) {
+    plan_job_key_ = key;
+    plan_job_cat_ = std::make_shared<const Catalogue>(cat);
+    const Sync sy = sync_i == 0 ? Sync::Add : sync_i == 1 ? Sync::Match : Sync::Fresh;
+    plan_job_ = std::async(std::launch::async, [c = plan_job_cat_, pr = profiles[static_cast<size_t>(profile_i)],
+                                                 to = std::string(stick_path), sy] { return plan_stick(*c, pr, to, sy); });
+  }
+
+  section(t, "sticks", ImVec2(col_w, avail.y), [&] {
+    kit::heading(t, "PROFILE",
+                 "What goes on the stick, and how it is laid out. A profile is NAME.toml in the repo's "
+                 "tracks_data/sticks/ (or a sticks/ folder beside the catalogue); everything is built in. The "
+                 "count: the tracks it takes. Hover one for what it is.");
+    ImGui::Dummy(ImVec2(0, g.u));
+    std::vector<std::pair<std::string, size_t>> items;
+    std::vector<std::string> tips;
+    for (const Profile& pr : profiles) {
+      items.emplace_back(pr.name, profile_count(cat, pr));
+      tips.push_back((pr.about.empty() ? std::string() : pr.about + "\n") + pr.folders + "/" + pr.name_as + "\n" +
+                     (pr.file.empty() ? "Built in." : pr.file));
+    }
+    int clicked;
+    ImGui::PushID("profiles");  // two lists in one section: their rows' ids apart
+    draw_list(t, scale, items, profiles.empty() ? "" : profiles[static_cast<size_t>(profile_i)].name, tips, clicked);
+    ImGui::PopID();
+    if (clicked >= 0) profile_i = clicked;
+    if (!profile_errors.empty()) {
+      ImGui::TextColored(v4(t.hot), "%zu not read", profile_errors.size());
+      if (ImGui::IsItemHovered()) {
+        std::string all;
+        for (const std::string& e : profile_errors) all += e + "\n";
+        ImGui::SetTooltip("%s", all.c_str());
+      }
+    }
+    ImGui::Dummy(ImVec2(0, g.region));
+    kit::heading(t, "SYNC", "How the stick is brought to the profile: hover each.");
+    ImGui::Dummy(ImVec2(0, g.u));
+    const int hit = kit::choice(t, "sync", {"add", "match", "fresh"}, sync_i, {kSyncTips[0], kSyncTips[1], kSyncTips[2]});
+    if (hit >= 0) sync_i = hit;
+    ImGui::Dummy(ImVec2(0, g.region));
+    kit::heading(t, "STICK",
+                 "Where the profile is built: a removable drive, or any folder typed below. CDJs read FAT32 (and, "
+                 "by model, exFAT or HFS+), never NTFS: an NTFS drive is marked. The figure is the room free.");
+    ImGui::Dummy(ImVec2(0, g.u));
+    std::vector<std::pair<std::string, size_t>> ds;
+    std::vector<std::string> room, dtips;
+    std::vector<bool> bad;
+    std::string chosen;
+    auto same_place = [](std::string a, std::string b) {  // "E:" and "E:\", "/Volumes/X/" and "/Volumes/X"
+      while (a.size() > 1 && (a.back() == '/' || a.back() == '\\')) a.pop_back();
+      while (b.size() > 1 && (b.back() == '/' || b.back() == '\\')) b.pop_back();
+      return a == b;
+    };
+    for (const Drive& d : drives_) {
+      // a Mac's volume is named by its folder; a Windows drive by letter and label
+      const bool named_by_folder = d.path.size() > d.label.size() &&
+                                   d.path.compare(d.path.size() - d.label.size(), d.label.size(), d.label) == 0;
+      ds.emplace_back(d.label.empty() ? d.path : named_by_folder ? d.label : d.path + "  " + d.label, 1);
+      if (same_place(d.path, stick_path)) chosen = ds.back().first;
+      room.push_back(human(d.room));
+      bad.push_back(d.format == "NTFS");
+      dtips.push_back(d.path + (d.label.empty() ? "" : "  " + d.label) + "\n" + d.format + ", " + human(d.room) +
+                      " free of " + human(d.size) + (d.format == "NTFS" ? "\nNTFS: a CDJ cannot read it." : ""));
+    }
+    ImGui::PushID("drives");
+    draw_list(t, scale, ds, chosen, dtips, clicked, &room, &bad);
+    ImGui::PopID();
+    if (clicked >= 0) stick_to(drives_[static_cast<size_t>(clicked)].path);
+    if (drives_.empty()) ImGui::TextColored(v4(t.dim), "no stick in");
+    ImGui::Dummy(ImVec2(0, g.u));
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (t.mono) ImGui::PushFont(t.mono);
+    ImGui::InputTextWithHint("##stick", "a folder", stick_path, sizeof stick_path);
+    if (t.mono) ImGui::PopFont();
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("The drive or folder the stick is built onto. Never inside the library: crate refuses.");
+  });
+
+  ImGui::SetCursorScreenPos(ImVec2(origin.x + col_w + g.region, origin.y));
+  ImGui::BeginGroup();
+  section(t, "plan", ImVec2(main_w, avail.y - build_h - g.region), [&] {
+    const float head_y = ImGui::GetCursorPosY();
+    kit::heading(t, "PLAN",
+                 "What a build would do: the profile against what is on the stick and crate's list there "
+                 "(crate-stick.json). Made again whenever the profile, the way to sync, the stick or the library "
+                 "changes. Nothing is written until build.");
+    const bool current = plan_key_ == key;
+    for (K::Kind k : {K::Add, K::Update, K::Remove, K::Keep, K::Stale, K::Blocked, K::Left}) {
+      const size_t n = current ? plan_.count(k) : 0;
+      if (n == 0 && k != K::Add) continue;
+      ImGui::SameLine(0, g.gap * 3);
+      ImGui::TextColored(v4(t.dim), "%s", kind_name(k));
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kind_tip(k));
+      ImGui::SameLine(0, g.gap);
+      mono(t, std::to_string(n).c_str(), k == K::Blocked ? t.hot : t.text);
+    }
+    if (!current) {
+      ImGui::SameLine(0, g.gap * 3);
+      mono(t, "reading the stick", t.dim);
+    }
+    const float fw = 3 * g.knob;
+    const float keep_y = ImGui::GetCursorPosY();
+    const float sw = ImGui::CalcTextSize("kept").x + ImGui::GetFrameHeight() + 4 * g.u;
+    ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - fw - g.gap - sw, head_y));
+    if (kit::switch_box(t, "kept", show_kept)) show_kept = !show_kept;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The files left as they are, in the table too.");
+    ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - fw, head_y));
+    ImGui::SetNextItemWidth(fw);
+    if (t.mono) ImGui::PushFont(t.mono);
+    ImGui::InputTextWithHint("##sfilter", "filter", filter, sizeof filter);
+    if (t.mono) ImGui::PopFont();
+    ImGui::SetCursorPosY(std::max(keep_y, ImGui::GetCursorPosY()));
+    ImGui::Dummy(ImVec2(0, g.u));
+    if (!current) return;
+    const std::string needle = norm(filter);
+    std::vector<size_t> rows;
+    for (size_t i = 0; i < plan_.items.size(); ++i) {
+      const StickItem& it = plan_.items[i];
+      if (it.kind == K::Keep && !show_kept) continue;
+      std::string what = it.path;
+      if (it.track >= 0 && plan_cat_) {
+        const Tags& tg = plan_cat_->tags(plan_cat_->tracks[static_cast<size_t>(it.track)]);
+        what += " " + tg.artist + " " + tg.title;
+      }
+      if (!needle.empty() && norm(what + " " + it.why + " " + kind_name(it.kind)).find(needle) == std::string::npos)
+        continue;
+      rows.push_back(i);
+    }
+    const ImGuiTableFlags tf = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp;
+    if (ImGui::BeginTable("plan", 3, tf, ImGui::GetContentRegionAvail())) {
+      ImGui::TableSetupScrollFreeze(0, 1);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+      ImGui::TableSetupColumn("on the stick", ImGuiTableColumnFlags_WidthStretch, 7.0f);
+      ImGui::TableSetupColumn("why", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+      ImGui::TableHeadersRow();
+      ImGuiListClipper clip;
+      clip.Begin(static_cast<int>(rows.size()));
+      while (clip.Step())
+        for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
+          const StickItem& it = plan_.items[rows[static_cast<size_t>(r)]];
+          const ImU32 ink = it.kind == K::Blocked ? t.hot
+                            : it.kind == K::Keep || it.kind == K::Stale || it.kind == K::Left ? t.dim
+                                                                                                : t.text;
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::TextColored(v4(ink), "%s", kind_name(it.kind));
+          ImGui::TableSetColumnIndex(1);
+          std::string where = it.path;
+          if (where.empty() && it.track >= 0 && plan_cat_) {  // not placed: the track itself
+            const Tags& tg = plan_cat_->tags(plan_cat_->tracks[static_cast<size_t>(it.track)]);
+            where = tg.artist + " - " + tg.title;
+          }
+          ImGui::TextColored(v4(ink), "%s", where.c_str());
+          ImGui::TableSetColumnIndex(2);
+          ImGui::TextColored(v4(t.dim), "%s", it.why.c_str());
+        }
+      ImGui::EndTable();
+    }
+  });
+  ImGui::Dummy(ImVec2(0, g.region - 2 * st.ItemSpacing.y));
+  draw_build(t, scale, build_h);
+  ImGui::EndGroup();
+}
+
+void App::draw_build(const Theme& t, float scale, float h) {
+  const Grid g = grid(scale);
+  section(t, "build", ImVec2(ImGui::GetContentRegionAvail().x, h), [&] {
+    kit::heading(t, "BUILD",
+                 "Writes the plan onto the stick. First it takes off what the plan says (only files crate wrote), "
+                 "then copies each track's file from the library -- written beside its place and renamed in, so "
+                 "a pulled stick never holds half a file -- keeping crate-stick.json up to date as it goes. The "
+                 "library is only read. Eject the stick before pulling it out.");
+    char b[160];
+    if (build_job_.valid()) {
+      ImGui::SameLine(0, g.gap * 3);
+      std::snprintf(b, sizeof b, "%zu of %zu   %s of %s", build_pr_->done.load(), build_pr_->total.load(),
+                    human(build_pr_->bytes.load()).c_str(), human(build_pr_->total_bytes.load()).c_str());
+      mono(t, b, t.text);
+      ImGui::SameLine(0, g.gap * 3);
+      if (kit::action(t, "stop", false, 0, true)) build_pr_->stop = true;
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Stops after the file being written: the stick keeps every finished file, and the next "
+                          "plan shows what is still to do.");
+      return;
+    }
+    const bool current = plan_key_ == plan_key();
+    const bool can = current && plan_.error.empty() && plan_.work();
+    ImGui::SameLine(0, g.gap * 3);
+    ImGui::TextColored(v4(t.dim), "write");
+    ImGui::SameLine(0, g.gap);
+    mono(t, current ? human(plan_.write).c_str() : "-", t.text);
+    ImGui::SameLine(0, g.gap * 3);
+    ImGui::TextColored(v4(t.dim), "free");
+    ImGui::SameLine(0, g.gap);
+    mono(t, current ? human(plan_.room).c_str() : "-", t.text);
+    ImGui::SameLine(0, g.gap * 3);
+    if (kit::action(t, "build", can, 0, true) && can) {
+      build_pr_ = std::make_shared<StickProgress>();
+      build_problems_ = std::make_shared<std::vector<std::string>>();
+      build_result_.clear();
+      problems_.clear();
+      build_job_ = std::async(std::launch::async, [plan = plan_, c = plan_cat_, pr = build_pr_, pb = build_problems_] {
+        return build_stick(plan, *c, pr.get(), *pb);
+      });
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s", !current            ? "Waiting for the plan."
+                              : !plan_.error.empty() ? plan_.error.c_str()
+                              : !plan_.work()        ? "Nothing to do: the stick is as the profile says."
+                                                     : "Write the plan onto the stick.");
+    // the stick's last build, as its list says; this window's last result
+    if (current && plan_.listed) {
+      std::string when = plan_.last_built;  // 2026-12-06T13:28:53Z -> 2026-12-06 13:28 UTC
+      if (when.size() >= 16 && when[10] == 'T') when = when.substr(0, 10) + " " + when.substr(11, 5) + " UTC";
+      std::snprintf(b, sizeof b, "%s  %s", plan_.last_profile.c_str(), when.c_str());
+      ImGui::TextColored(v4(t.dim), "last built");
+      ImGui::SameLine(0, g.gap);
+      mono(t, b, t.dim);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("The stick's last build, as crate-stick.json on it says (UTC).");
+    }
+    if (current && !plan_.error.empty()) {
+      if (plan_.listed) ImGui::SameLine(0, g.gap * 3);
+      ImGui::TextColored(v4(t.hot), "%s", plan_.error.c_str());
+    }
+    if (!build_result_.empty()) {
+      if ((current && plan_.listed) || (current && !plan_.error.empty())) ImGui::SameLine(0, g.gap * 3);
+      ImGui::TextColored(v4(build_result_ == "built" && problems_.empty() ? t.text : t.hot), "%s",
+                         build_result_.c_str());
+      if (!problems_.empty()) {
+        ImGui::SameLine(0, g.gap);
+        std::snprintf(b, sizeof b, "%zu problems", problems_.size());
+        mono(t, b, t.hot);
+        if (ImGui::IsItemHovered()) {
+          std::string all;
+          for (size_t i = 0; i < problems_.size() && i < 30; ++i) all += problems_[i] + "\n";
+          ImGui::SetTooltip("%s", all.c_str());
+        }
+      }
+    }
   });
 }
 
