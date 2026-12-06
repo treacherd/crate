@@ -58,6 +58,12 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   COMMENT; size and date kept, so `kReader` rose to 3). On a test store of
   the library copy: 329 + 2 cleared, crate's scan the same before and after
   but for those Comments, ffmpeg's sound the same as the original files.
+  Done on the laptop the same day ("Ok worked, nice").
+- **The shelves are A and B: 2026-12-06**, the user: "A is main B is that
+  minimal folder, specific sets functionality isn't needed".
+  `tracks_data/rename_shelves.py` rewrites TREKK_SHELF in place, the same
+  way (`kReader` 4). The stick's answers and the player tile: docs/plan.md,
+  "The stick, and the shelves"; the stick is next.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each

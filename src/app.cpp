@@ -512,12 +512,12 @@ void App::draw_library(const Theme& t, float scale) {
   section(t, "view", ImVec2(col_w, avail.y), [&] {
     kit::heading(t, "VIEW",
                  "The same tracks, grouped: by its mood (TREKK_MOOD; for a file without one, the comment, then its "
-                 "mood folder), by the month it was filed in, by its shelf (the first folder). A view is computed from the "
+                 "mood folder), by the month it was filed in, by its shelf (A, the main body; B, the older minimal set). A view is computed from the "
                  "catalogue: no file is copied or moved for it.");
     ImGui::Dummy(ImVec2(0, g.u));
     const int hit = kit::choice(t, "by", std::vector<const char*>(std::begin(kViews), std::end(kViews)), by,
                                 {"Every track", "By mood, i to v", "By the month filed, newest first",
-                                 "By shelf, the library's first folders"});
+                                 "By shelf: A, the main body; B, the older minimal set"});
     if (hit >= 0 && hit != by) by = hit, group.clear();
     ImGui::Dummy(ImVec2(0, g.u));
     if (by == 0) return;

@@ -198,6 +198,32 @@ by the same layout (README, "The store"). The month, shelf and mood the
 old folders held go into each file (TREKK_MONTH, TREKK_SHELF, TREKK_MOOD);
 the Comments' copies of the mood were cleared afterwards (above).
 
+**The stick, and the shelves: the user's answers (2026-12-06).** The stick
+is no longer a copy of the filesystem but "a transient construction of a
+cross section of my library": a PROFILE (what goes on, the layout, the
+names, how it syncs) built onto it, and more than one profile can exist
+("more control over config rules to create custom stick states"). The first:
+- every month ("you never know when you might suddenly be playing");
+- `<shelf>\YYYY\YY-MM\<mood>\Artist - Title.mp3`, the shelf at the top
+  as the old folders had it -- NO number ("just leave the number off"):
+  a CDJ lists a folder by name, and release numbers would group the 01s;
+- a track with no mood in `x unknown` (sorting after `v`), in each month
+  that has one. Most are an EP's other tracks, bought for one; no "pass"
+  answer at intake ("I won't do that in future");
+- the shelves are just **A** (the main body) and **B** (the older minimal
+  set, 2024-01 to 2025-07, none added since): "A is main B is that minimal
+  folder, specific sets functionality isn't needed". The files say A or B
+  since `tracks_data/rename_shelves.py` (run once on the laptop);
+- the stick starts empty, then holds the last build; nothing is ever
+  deleted from the catalogue. Sync modes, the user's "overwrite, or add, or
+  other sync types": **add** (new and changed only), **match** (exactly
+  the profile: a copy whose mood moved leaves its old folder), **fresh**
+  (empty, then write all). crate keeps a list on the stick of what it wrote
+  and removes only files on it; a preview before anything is written.
+
+Also wanted: a **player tile** along the bottom, with a standard music
+player's controls (it serves intake's play-and-ask too).
+
 The questions as first asked:
 
 1. The name: *crate* is a working one.

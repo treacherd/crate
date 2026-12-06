@@ -112,7 +112,8 @@ never written (yet: TagLib can now, once a label is to be written).
 crate reads tags with its own reader, and WRITES them with TagLib
 (`third_party/`, vendored 2026-12-06, the user's go): `src/tagwrite.*`. Its
 own fields are **TREKK_MOOD** (i-v), **TREKK_MONTH** (YYYY-MM, the month a
-track was bought) and **TREKK_SHELF** ("A - House", "B - Minimal"): in an
+track was bought) and **TREKK_SHELF** ("A", the main body; "B", the older minimal set -- "A - House"
+and "B - Minimal" until 2026-12-06, renamed by `tracks_data/rename_shelves.py`): in an
 MP3, WAV or AIFF an ID3v2 user text frame (TXXX) of that name, in a FLAC a
 Vorbis comment. crate reads them back: month and shelf from the fields
 before the folders; the mood from TREKK_MOOD, else the Comment, else a mood

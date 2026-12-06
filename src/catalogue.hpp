@@ -30,8 +30,9 @@ namespace crate {
 // file again instead of keeping the older reading of an unchanged file.
 // 3 (2026-12-06): tracks_data/clear_comment_moods.py takes the mood out of
 // the Comments in place, keeping each file's size and date -- so only a
-// new reader reads them again
-constexpr int kReader = 3;
+// new reader reads them again. 4 (2026-12-06): tracks_data/rename_shelves.py,
+// the same way (TREKK_SHELF "A - House" -> "A", "B - Minimal" -> "B")
+constexpr int kReader = 4;
 
 struct FileRec {
   std::string path;       // below the root, '/' between folders
