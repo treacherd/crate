@@ -172,12 +172,12 @@ void fold(Catalogue& c) {
     t.comment = !filed_comment.empty() ? filed_comment : any_comment;
     std::string tag_mood;
     mood_code(t.comment, tag_mood, t.mood_maybe);
-    // the comment first; where it is silent, crate's own field (written from
-    // the comment or the folder when the store was reorganised, or at
-    // intake), then the folder
-    t.mood = !tag_mood.empty() ? tag_mood : !t.own_mood.empty() ? t.own_mood : t.cdj_folder;
-    t.mood_from = !tag_mood.empty()      ? "comment"
-                  : !t.own_mood.empty()  ? "field"
+    // crate's own field first (the user, 2026-12-06: the mood moves out of
+    // the Comment); a comment, then a mood folder, only for a file that has
+    // no TREKK_MOOD -- one never moved
+    t.mood = !t.own_mood.empty() ? t.own_mood : !tag_mood.empty() ? tag_mood : t.cdj_folder;
+    t.mood_from = !t.own_mood.empty()    ? "field"
+                  : !tag_mood.empty()     ? "comment"
                   : !t.cdj_folder.empty() ? "folder"
                                           : "";
     t.months.assign(months.begin(), months.end());

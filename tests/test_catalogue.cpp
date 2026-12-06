@@ -125,7 +125,7 @@ int main() {
          cat({id3v23({{"TIT2", text(0, "Other")}, {"TPE1", text(0, "Other")}, own("TREKK_MONTH", "2024-12"),
                       own("TREKK_SHELF", "B - Minimal")}),
               a2}));
-    // TREKK_MOOD where the comment is silent; the comment where it speaks
+    // TREKK_MOOD where the comment is silent, and first where both speak
     file(store / "Quiet/04 - Quiet.mp3",
          cat({id3v23({{"TIT2", text(0, "Quiet")}, {"TPE1", text(0, "Quiet")}, own("TREKK_MOOD", "iv")}), a3}));
     file(store / "Loud/05 - Loud.mp3",
@@ -141,7 +141,7 @@ int main() {
     check(s3 && s3->month.empty(), "a month that is no month is not taken");
     const crate::Track *s4 = find(s, "Quiet"), *s5 = find(s, "Loud");
     check(s4 && s4->mood == "iv" && s4->mood_from == "field", "TREKK_MOOD where the comment is silent");
-    check(s5 && s5->mood == "ii" && s5->mood_from == "comment", "the comment first where it speaks...");
+    check(s5 && s5->mood == "iii" && s5->mood_from == "field", "TREKK_MOOD first where both speak...");
     const crate::Report sr = crate::check(s);
     check(count(sr, "mood-disagrees") == 1, "...and the field against it is reported");
     fs::remove_all(store);

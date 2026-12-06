@@ -47,9 +47,17 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   frames copied byte for byte, TXXX added, each copy checked before it is
   placed. On the library copy into the scratchpad: 380 of 380, and crate's
   scan of the result agrees on all 380; a test library of FLAC, AIFF, WAV
-  and awkward MP3s (no tag, APE, no padding, ID3v2.2, unsync) too. Not yet run on the laptop: the user runs it (TODO.md). crate
-  reads TREKK_MONTH / TREKK_SHELF before the folders, and TREKK_MOOD
-  where the Comment is silent, before a mood folder.
+  and awkward MP3s (no tag, APE, no padding, ID3v2.2, unsync) too. RUN on
+  the laptop 2026-12-06: the result is `tracks/` now. crate reads
+  TREKK_MONTH / TREKK_SHELF before the folders.
+- **The mood is TREKK_MOOD alone: 2026-12-06**, the user: "let's switch
+  now and remove Comments so we know it fully works". TREKK_MOOD first,
+  the Comment then a mood folder only for a file without one;
+  `tracks_data/clear_comment_moods.py` takes the mood out of the Comments
+  in place (ID3v2 COMM frames in place, the ID3v1 field blanked, FLAC
+  COMMENT; size and date kept, so `kReader` rose to 3). On a test store of
+  the library copy: 329 + 2 cleared, crate's scan the same before and after
+  but for those Comments, ffmpeg's sound the same as the original files.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -73,9 +81,10 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   re-encode does, and is joined by artist + title + length (2 s) instead.
 - **The mood rule is library_index.py's**: the whole comment is one code
   i-v; `vi` is known and no mood; a code inside longer text is only a
-  "maybe"; where the comment is silent, TREKK_MOOD answers, then a mood
-  folder (2026-12-06). Change both together, or neither. Retiring the
-  Comment's copy of the mood (the user's idea) is a later step.
+  "maybe"; TREKK_MOOD answers first, the comment and then a mood folder
+  only for a file without one (2026-12-06). Change both together, or
+  neither. A file crate writes a mood into gets TREKK_MOOD, never a
+  Comment.
 - **Raise `kReader` (src/catalogue.hpp) whenever a reader finds something
   new**: a rescan keeps an unchanged file's old reading otherwise. **Raise
   `kTempoBy` (src/tempo.hpp) whenever the tempo is counted differently**:

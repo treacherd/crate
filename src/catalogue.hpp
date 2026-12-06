@@ -5,8 +5,8 @@
 // Two files are one track when their audio is the same (a copy, or a
 // retagged copy), or when artist, title and duration (to 2 s) agree (a
 // re-download, a re-encode). A track takes its tags from its richest copy;
-// its mood from the comment (a copy filed outside a mood folder first),
-// else from crate's own TREKK_MOOD field, else from a mood folder --
+// its mood from crate's own TREKK_MOOD field, else from the comment (a
+// copy filed outside a mood folder first), else from a mood folder --
 // tracks_data/library_index.py's rules, so the two can be checked against
 // each other. Month and shelf: TREKK_MONTH / TREKK_SHELF, else the folders.
 //
@@ -27,8 +27,11 @@ namespace crate {
 
 // what a file's record was read by: raised whenever the readers change what
 // they find (a tag decoded better, a format added), so a rescan reads every
-// file again instead of keeping the older reading of an unchanged file
-constexpr int kReader = 2;
+// file again instead of keeping the older reading of an unchanged file.
+// 3 (2026-12-06): tracks_data/clear_comment_moods.py takes the mood out of
+// the Comments in place, keeping each file's size and date -- so only a
+// new reader reads them again
+constexpr int kReader = 3;
 
 struct FileRec {
   std::string path;       // below the root, '/' between folders

@@ -38,7 +38,7 @@ const Kind kKinds[] = {
     {"unreadable", "unreadable", "Files crate could not read as audio: why is beside each."},
     {"copies", "filed twice", "The same audio filed more than once outside the mood folders (a mood-folder copy is the stick's, and no finding)."},
     {"same-track", "bought twice", "One track in different audio files -- a re-download or a re-encode, the same artist, title and length: keep one."},
-    {"mood-disagrees", "mood disagrees", "The comment's mood and the mood folder the track is filed under, or crate's own TREKK_MOOD field, disagree. The comment wins in the catalogue."},
+    {"mood-disagrees", "mood disagrees", "The comment's mood and the mood folder the track is filed under, or crate's own TREKK_MOOD field, disagree. TREKK_MOOD wins in the catalogue, then the comment."},
     {"mood-in-album", "mood as album", "A mood code where the release belongs: in the album tag, or as the name of the album's folder."},
     {"mood-maybe", "mood maybe", "A mood code inside a longer comment: not used, since the whole comment must be the code."},
     {"untagged", "untagged", "No artist or no title: the track cannot be matched to another copy by name."},

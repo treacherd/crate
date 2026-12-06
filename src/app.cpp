@@ -511,8 +511,8 @@ void App::draw_library(const Theme& t, float scale) {
     group = gs.empty() ? "" : gs.front().first;
   section(t, "view", ImVec2(col_w, avail.y), [&] {
     kit::heading(t, "VIEW",
-                 "The same tracks, grouped: by the mood in the comment (or its mood folder where the comment says "
-                 "none), by the month it was filed in, by its shelf (the first folder). A view is computed from the "
+                 "The same tracks, grouped: by its mood (TREKK_MOOD; for a file without one, the comment, then its "
+                 "mood folder), by the month it was filed in, by its shelf (the first folder). A view is computed from the "
                  "catalogue: no file is copied or moved for it.");
     ImGui::Dummy(ImVec2(0, g.u));
     const int hit = kit::choice(t, "by", std::vector<const char*>(std::begin(kViews), std::end(kViews)), by,
@@ -525,7 +525,7 @@ void App::draw_library(const Theme& t, float scale) {
     int clicked;
     std::vector<std::string> tips;
     if (by == 1)
-      for (const auto& x : gs) tips.push_back(x.first == "none" ? "No mood in the comment, nor a mood folder" : "");
+      for (const auto& x : gs) tips.push_back(x.first == "none" ? "No mood: no TREKK_MOOD, comment or mood folder" : "");
     draw_list(t, scale, gs, group, tips, clicked);
     if (clicked >= 0) group = gs[static_cast<size_t>(clicked)].first;
     ImGui::EndChild();
@@ -614,7 +614,7 @@ void App::draw_library(const Theme& t, float scale) {
           ImGui::TableSetColumnIndex(5);
           mono(t, tr.mood.c_str(), tr.mood_from == "folder" ? t.dim : t.text);
           if (tr.mood_from == "folder" && ImGui::IsItemHovered())
-            ImGui::SetTooltip("From its mood folder: the comment holds no mood");
+            ImGui::SetTooltip("From its mood folder: neither TREKK_MOOD nor the comment holds one");
           ImGui::TableSetColumnIndex(6);
           mono(t, tr.month.c_str(), t.dim);
           ImGui::TableSetColumnIndex(7);
@@ -710,8 +710,8 @@ void App::draw_track(const Theme& t, float scale, float h) {
   const float w = ImGui::GetContentRegionAvail().x;
   section(t, "track", ImVec2(w, h), [&] {
     kit::heading(t, "TRACK",
-                 "The chosen track. Its tags are its richest copy's (the first listed); the mood is the comment's, "
-                 "a filed copy's first, else its mood folder's. Its audio is the identity: a hash of the sound as "
+                 "The chosen track. Its tags are its richest copy's (the first listed); the mood is its TREKK_MOOD, "
+                 "else the comment's (a filed copy's first), else its mood folder's. Its audio is the identity: a hash of the sound as "
                  "stored, which retagging never changes.");
     if (selected < 0 || selected >= static_cast<long>(cat.tracks.size())) return;
     const Track& tr = cat.tracks[static_cast<size_t>(selected)];

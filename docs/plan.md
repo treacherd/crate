@@ -174,10 +174,14 @@ track's mood comes one of two ways:
   purchase is matched to one by artist and title;
 - **call and response in crate**: it steps through the inbox, plays each
   track in a playback tile, asks the mood, and writes it as it is given.
-To settle when it is built: whether the Comment keeps its copy of the mood
-for a while (other readers -- `library_index.py`, the stick's older
-folders -- read it there), and the mood rule taking TREKK_MOOD first in both
-crate and `library_index.py` (they change together).
+Settled the same day, the user: "let's switch now and remove Comments so
+we know it fully works as we want it to". crate and `library_index.py` take
+TREKK_MOOD first, the Comment only for a file without one, then a mood
+folder; and `tracks_data/clear_comment_moods.py` (one file, Python alone)
+takes the mood out of the Comments in place, wherever the whole Comment is
+the same code as the file's TREKK_MOOD -- ID3v2 frames, the ID3v1 comment
+field, a FLAC's COMMENT -- each file changed as a copy, checked byte for
+byte against the original, then put back with its date.
 
 TagLib is vendored (2026-12-06, `third_party/`), and writing proven on
 copies: `crate trywrite`, 380 of 380 library-copy files.
@@ -192,7 +196,7 @@ individual python script I can download and run") -- and crate starts from
 the result: its intake files new purchases
 by the same layout (README, "The store"). The month, shelf and mood the
 old folders held go into each file (TREKK_MONTH, TREKK_SHELF, TREKK_MOOD);
-the Comment keeps its mood for now.
+the Comments' copies of the mood were cleared afterwards (above).
 
 The questions as first asked:
 

@@ -115,8 +115,11 @@ own fields are **TREKK_MOOD** (i-v), **TREKK_MONTH** (YYYY-MM, the month a
 track was bought) and **TREKK_SHELF** ("A - House", "B - Minimal"): in an
 MP3, WAV or AIFF an ID3v2 user text frame (TXXX) of that name, in a FLAC a
 Vorbis comment. crate reads them back: month and shelf from the fields
-before the folders; the mood from the Comment, else TREKK_MOOD, else a mood
-folder (`library_index.py` the same). No player has a field for
+before the folders; the mood from TREKK_MOOD, else the Comment, else a mood
+folder (`library_index.py` the same). Since 2026-12-06 TREKK_MOOD is the
+mood's only home: `tracks_data/clear_comment_moods.py` takes it out of the
+Comments, once, in place (the user: "remove Comments so we know it fully
+works"), where the Comment held exactly the file's TREKK_MOOD. No player has a field for
 the month bought; a player or a CDJ ignores a field it does not know and
 leaves it be, so a file copied anywhere still says its month and mood.
 
