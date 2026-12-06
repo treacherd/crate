@@ -3,7 +3,8 @@
 The DJ library as **one store of tracks and a catalogue above it**. Each track
 is kept once. Every way of browsing it is a view computed from the catalogue:
 mood, month, genre, BPM, a gig's crate. Organising never copies a file. The
-CDJ stick is built from those views.
+CDJ stick is built from those views. A player along the window's foot
+plays any track.
 
 It takes in new purchases:
 - fills in and fixes their tags;
@@ -218,6 +219,42 @@ Tested (`tests/test_stick.cpp`, 38 checks) and on the library copy: 380
 files, 6.3 GB, onto a FAT32 volume (a disk image on the Mac) -- every name
 taken, every copy byte-identical, a second plan keeping all 380. Not yet on
 a real stick in a CDJ.
+
+### The player
+
+Along the window's foot, under every tab (2026-12-06; the user: "a standard
+playback tile at the bottom with all the usual features of a music
+programme"): previous, play/pause and next; the track with its mood, tempo
+and month (a click finds it in the table); the time; the volume; and under
+them the track's overview, coloured by frequency as DJ software draws one
+-- lows red, mids green, highs blue -- to click or drag on. Double-click a
+track or press Enter to play it, Space to pause. Previous and next follow
+the list it was played from, as it stood then; at a track's end the next
+one plays. Previous in a track's first 3 seconds goes back a track, else to
+its start.
+
+It plays to the system's **default output**, as Windows Media Player and
+Spotify do: the speaker in the taskbar, followed when it is switched there
+(miniaudio moves a default-device stream itself). The volume is crate's
+own, a cube of the fader's travel (half way, -18 dB).
+
+How (`src/player.*`): a file is opened by a worker, so a track OneDrive
+keeps online comes down without stalling the window. An MP3 is opened with
+a seek table (5-10 ms), without which a seek near the end of a long track
+took 240 ms -- miniaudio decodes from the start -- and with which it takes
+0.1 ms, so a seek is made in the audio callback itself between a 6 ms fade
+out and in. A pause fades, then stops the device: an open stream keeps a
+laptop awake. A track change stops the device, swaps the decoder, and
+starts it again at the new file's rate; the system converts it. The
+overview is read beside it, the whole file decoded once.
+
+Tested (`tests/test_player.cpp`, 34 checks, the callback driven by hand on
+WAVs whose every sample says where it is): a load lands where asked; the
+samples played are the file's, after the fade; a seek fades out, moves and
+fades in with no click; the volume; a pause holds; the end is told once; a
+newer load beats an older; a missing file is said. On the Mac's own output
+(silent, volume 0) it opened, played in real time, paused, moved, changed
+track and ended. Not yet heard on the laptop.
 
 ### Build
 

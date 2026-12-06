@@ -222,7 +222,11 @@ names, how it syncs) built onto it, and more than one profile can exist
   and removes only files on it; a preview before anything is written.
 
 Also wanted: a **player tile** along the bottom, with a standard music
-player's controls (it serves intake's play-and-ask too).
+player's controls (it serves intake's play-and-ask too). **BUILT
+2026-12-06** (the user's "go"): it plays to the system's default output,
+as Windows Media Player does (the user asked how WMP does it; a device of
+its own choosing is for later if ever wanted); standard controls, nothing
+more "for now". README "The player".
 
 **The stick: BUILT 2026-12-06** (the user: "you continue"): `src/stick.*`,
 the STICK tab, `crate stick` -- README "The stick". Profiles are

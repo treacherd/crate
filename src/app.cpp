@@ -152,6 +152,7 @@ void App::loaded() {
   rows_key_.clear();
   groups_key_.clear();
   if (selected >= static_cast<long>(cat.tracks.size())) selected = -1;
+  playing_ = queue_.empty() ? -1 : track_of(queue_[qi_]);
 }
 
 void App::rescan(const std::string& root) {
@@ -240,6 +241,8 @@ void App::take_tempos(bool finished) {
 }
 
 void App::pump() {
+  player.pump();
+  if (player.ended() && qi_ + 1 < queue_.size()) play_at(qi_ + 1, true);  // on down the list, as a player does
   if (plan_job_.valid() && plan_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     plan_ = plan_job_.get();
     plan_cat_ = plan_job_cat_;
@@ -456,9 +459,26 @@ void App::draw(float scale) {
   ImGui::Dummy(ImVec2(0, g.region - 2 * ImGui::GetStyle().ItemSpacing.y));
   if (tab == 2 && last_tab_ != 2) find_sticks();  // profiles edited, a stick put in, meanwhile
   last_tab_ = tab;
+  // the tab over the player, which is under every tab
+  const ImGuiStyle& st = ImGui::GetStyle();
+  const float player_h = st.WindowPadding.y * 2 + ImGui::GetFrameHeight() + 18 * g.u;
+  const ImVec2 at = ImGui::GetCursorPos();
+  const float tab_h = ImGui::GetContentRegionAvail().y - player_h - g.region;
+  ImGui::BeginChild("tab", ImVec2(0, tab_h), ImGuiChildFlags_None,
+                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
   if (tab == 0) draw_library(t, scale);
   else if (tab == 1) draw_checks(t, scale);
   else draw_stick(t, scale);
+  ImGui::EndChild();
+  ImGui::SetCursorPos(ImVec2(at.x, at.y + tab_h + g.region));
+  draw_player(t, scale, player_h);
+  // the keys a music player answers to, unless a field is being typed in:
+  // Space plays and pauses, Enter plays the chosen track
+  if (!ImGui::GetIO().WantTextInput) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) play_pause();
+    if ((ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) && selected >= 0)
+      play_track(selected, tab == 0 ? &rows_ : nullptr);
+  }
   ImGui::End();
   if (t.font) ImGui::PopFont();
 }
@@ -613,6 +633,11 @@ void App::draw_library(const Theme& t, float scale) {
       make_rows(col, asc);
       ImGuiListClipper clip;
       clip.Begin(static_cast<int>(rows_.size()));
+      if (scroll_to_ >= 0) {   // the track the player's name was clicked for, drawn so it can be scrolled to
+        const auto it = std::find(rows_.begin(), rows_.end(), static_cast<size_t>(scroll_to_));
+        if (it == rows_.end()) scroll_to_ = -1;
+        else clip.IncludeItemByIndex(static_cast<int>(it - rows_.begin()));
+      }
       while (clip.Step())
         for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
           const size_t i = rows_[static_cast<size_t>(r)];
@@ -624,17 +649,25 @@ void App::draw_library(const Theme& t, float scale) {
           ImGui::PushID(static_cast<int>(i));
           const std::string artist = tg.artist.empty() ? "-" : tg.artist;
           const bool on = selected == static_cast<long>(i);
+          // the track playing, in the accent ("transport running") where it is not the chosen row
+          const bool sounding = playing_ == static_cast<long>(i) && !on;
           if (on) push_on(t);  // the track you are on: accent, as a list's row (DESIGN.md "on")
+          if (sounding) ImGui::PushStyleColor(ImGuiCol_Text, v4(t.accent));
           if (ImGui::Selectable(artist.c_str(), on, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
             selected = static_cast<long>(i);
+          if (sounding) ImGui::PopStyleColor();
+          if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            play_track(static_cast<long>(i), &rows_);
           if (on) ImGui::PopStyleColor(3);
+          if (scroll_to_ == static_cast<long>(i)) ImGui::SetScrollHereY(0.5f), scroll_to_ = -1;
           ImGui::PopID();
           // on the orange row, what is dim elsewhere reads in full
           Theme lit;
           if (on) lit = t, lit.dim = t.text;
           const Theme& rt = on ? lit : t;
           ImGui::TableSetColumnIndex(1);
-          ImGui::TextUnformatted(tg.title.empty() ? cat.files[tr.lead].path.c_str() : tg.title.c_str());
+          ImGui::TextColored(v4(sounding ? t.accent : rt.text), "%s",
+                             tg.title.empty() ? cat.files[tr.lead].path.c_str() : tg.title.c_str());
           ImGui::TableSetColumnIndex(2);
           {
             const LabelFound* lf = nullptr;
@@ -730,6 +763,8 @@ void App::draw_checks(const Theme& t, float scale) {
           const bool on = f.track >= 0 && f.track == selected;
           if (on) push_on(t);
           if (ImGui::Selectable(first.c_str(), on) && f.track >= 0) selected = f.track;
+          if (f.track >= 0 && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            play_track(f.track, nullptr);
           if (on) ImGui::PopStyleColor(3);
           ImGui::PopID();
           if (nl != std::string::npos && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f.what.c_str());
@@ -1170,6 +1205,289 @@ void App::draw_build(const Theme& t, float scale, float h) {
         }
       }
     }
+  });
+}
+
+}  // namespace crate
+
+// ── the player (2026-12-06) ──────────────────────────────────────────────
+// Along the window's foot, under every tab: the transport, the track, the
+// time and the volume on one line, the track's overview under it to seek
+// on -- precession MASTER's player, laid out the same way.
+
+namespace crate {
+
+namespace {
+
+enum class Glyph { Prev, Play, Pause, Next };
+
+// the transport, drawn as any music player draws it: actions (DESIGN.md 4)
+// -- no fill until hovered, dim -- play `accent` while it plays (on: the
+// transport running). A frame high, half as wide again
+bool transport(const Theme& t, const char* id, Glyph glyph, bool on, float s, const char* tip) {
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const ImVec2 size(s * 1.5f, s);
+  const bool hit = ImGui::InvisibleButton(id, size);
+  const bool hov = ImGui::IsItemHovered();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  if (hov) dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), t.step_off, t.rounding);
+  const ImU32 ink = on ? t.accent : hov ? t.text : t.dim;
+  const float cx = p.x + size.x * 0.5f, cy = p.y + size.y * 0.5f, r = s * 0.26f;
+  // (each triangle clockwise on screen, for ImGui's smoothed edge)
+  switch (glyph) {
+    case Glyph::Play:
+      dl->AddTriangleFilled(ImVec2(cx - r * 0.8f, cy - r), ImVec2(cx + r, cy), ImVec2(cx - r * 0.8f, cy + r), ink);
+      break;
+    case Glyph::Pause:
+      dl->AddRectFilled(ImVec2(cx - r * 0.8f, cy - r), ImVec2(cx - r * 0.25f, cy + r), ink);
+      dl->AddRectFilled(ImVec2(cx + r * 0.25f, cy - r), ImVec2(cx + r * 0.8f, cy + r), ink);
+      break;
+    case Glyph::Prev:
+      dl->AddRectFilled(ImVec2(cx - r, cy - r), ImVec2(cx - r * 0.7f, cy + r), ink);
+      dl->AddTriangleFilled(ImVec2(cx + r, cy - r), ImVec2(cx + r, cy + r), ImVec2(cx - r * 0.55f, cy), ink);
+      break;
+    case Glyph::Next:
+      dl->AddTriangleFilled(ImVec2(cx - r, cy - r), ImVec2(cx + r * 0.55f, cy), ImVec2(cx - r, cy + r), ink);
+      dl->AddRectFilled(ImVec2(cx + r * 0.7f, cy - r), ImVec2(cx + r, cy + r), ink);
+      break;
+  }
+  if (hov && tip) ImGui::SetTooltip("%s", tip);
+  return hit;
+}
+
+// a playhead's time: whole seconds passed, never rounded up
+std::string clock(double s) {
+  const int n = static_cast<int>(std::max(0.0, s));
+  char b[16];
+  std::snprintf(b, sizeof b, "%d:%02d", n / 60, n % 60);
+  return b;
+}
+
+}  // namespace
+
+long App::track_of(const std::string& lead) const {
+  for (size_t i = 0; i < cat.tracks.size(); ++i)
+    if (cat.files[cat.tracks[i].lead].path == lead) return static_cast<long>(i);
+  for (size_t i = 0; i < cat.tracks.size(); ++i)   // a rescan chose another copy to lead
+    for (size_t f : cat.tracks[i].copies)
+      if (cat.files[f].path == lead) return static_cast<long>(i);
+  return -1;
+}
+
+void App::play_track(long track, const std::vector<size_t>* order, double at) {
+  if (track < 0 || track >= static_cast<long>(cat.tracks.size())) return;
+  queue_.clear();
+  qi_ = 0;
+  bool in = false;
+  if (order)
+    for (size_t k : *order) {
+      if (static_cast<long>(k) == track) qi_ = queue_.size(), in = true;
+      queue_.push_back(cat.files[cat.tracks[k].lead].path);
+    }
+  if (!in) queue_ = {cat.files[cat.tracks[static_cast<size_t>(track)].lead].path}, qi_ = 0;
+  play_at(qi_, true, at);
+}
+
+void App::play_at(size_t qi, bool play, double at) {
+  if (qi >= queue_.size()) return;
+  qi_ = qi;
+  playing_ = track_of(queue_[qi]);
+  const std::string full =
+      (std::filesystem::u8path(cat.root) / std::filesystem::u8path(queue_[qi])).u8string();
+  player.load(full, at, play);
+}
+
+void App::step(int dir) {
+  if (queue_.empty() || player.loading()) return;
+  const bool go = player.playing();
+  if (dir < 0) {
+    // as every player: back to this one's start, unless just started
+    if (player.position() > 3 || qi_ == 0) player.seek(0);
+    else play_at(qi_ - 1, go);
+  } else if (qi_ + 1 < queue_.size()) {
+    play_at(qi_ + 1, go);
+  }
+}
+
+void App::play_pause() {
+  if (player.loading()) return;
+  if (player.path().empty() || !player.error().empty()) {   // nothing loaded, or the last load failed
+    if (!queue_.empty() && !player.error().empty()) play_at(qi_, true);
+    else if (selected >= 0) play_track(selected, tab == 0 ? &rows_ : nullptr);
+    return;
+  }
+  if (player.playing()) player.pause();
+  else player.play();
+}
+
+void App::draw_player(const Theme& t, float scale, float h) {
+  const Grid g = grid(scale);
+  section(t, "player", ImVec2(ImGui::GetContentRegionAvail().x, h), [&] {
+    const float fh = ImGui::GetFrameHeight();
+    const bool have = !player.path().empty() || player.loading();
+    const bool sounding = player.playing();
+    const Track* tr = playing_ >= 0 && playing_ < static_cast<long>(cat.tracks.size())
+                          ? &cat.tracks[static_cast<size_t>(playing_)] : nullptr;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* mf = t.mono ? t.mono : ImGui::GetFont();
+    const float msz = mf->FontSize * ImGui::GetIO().FontGlobalScale;
+
+    // ── the line: the transport, the track, and at the right the time and the volume ──
+    if (transport(t, "##prev", Glyph::Prev, false, fh,
+                  "Previous: back to this track's start; in its first 3 seconds, the one before it in the list "
+                  "it was played from"))
+      step(-1);
+    ImGui::SameLine(0, g.u);
+    if (transport(t, "##play", sounding ? Glyph::Pause : Glyph::Play, sounding, fh,
+                  sounding ? "Pause (Space)"
+                  : have   ? "Play (Space)"
+                           : "Play the chosen track (Space or Enter; or double-click a row). It plays to the "
+                             "system's default output, as any player does."))
+      play_pause();
+    ImGui::SameLine(0, g.u);
+    if (transport(t, "##next", Glyph::Next, false, fh, "Next in the list it was played from"))
+      step(1);
+    ImGui::SameLine(0, g.region);
+
+    const double len = player.length() > 0 ? player.length() : tr ? cat.media(*tr).seconds : 0;
+    const float time_w = mf->CalcTextSizeA(msz, 1e9f, 0, "00:00 / 00:00").x;
+    const float vol_w = 24 * g.u, db_w = mf->CalcTextSizeA(msz, 1e9f, 0, "-40.0 dB").x;
+    const float x_right = ImGui::GetWindowContentRegionMax().x - (time_w + g.region + vol_w + g.gap + db_w);
+    const float name_w = std::max(1.0f, x_right - g.region - ImGui::GetCursorPosX());
+
+    // the track: artist - title, its mood, tempo and month dim after it; a
+    // click chooses it in the table. A failed load or no audio, `hot` there
+    {
+      const ImVec2 np = ImGui::GetCursorScreenPos();
+      if (ImGui::InvisibleButton("##track", ImVec2(name_w, fh)) && tr) {
+        selected = playing_, scroll_to_ = playing_, want_tab = 0;
+      }
+      const bool hov = ImGui::IsItemHovered();
+      std::string name, facts, tip;
+      ImU32 ink = t.text;
+      if (!player.error().empty()) {
+        name = player.error().rfind("no audio", 0) == 0 ? "no audio" : "cannot play";
+        ink = t.hot;
+        tip = player.error() + (player.path().empty() ? "" : "\n" + player.path());
+      } else if (have) {
+        const Tags* tg = tr ? &cat.tags(*tr) : nullptr;
+        name = tg ? (tg->artist.empty() ? "-" : tg->artist) + " - " + tg->title
+                  : std::filesystem::u8path(player.path()).filename().u8string();
+        if (tr) {
+          facts = tr->mood.empty() ? "" : tr->mood;
+          if (tr->tempo.bpm > 0 || !tg->bpm.empty()) {
+            char b[32];
+            std::snprintf(b, sizeof b, "%.0f", tg->bpm.empty() ? tr->tempo.bpm : number(tg->bpm));
+            facts += (facts.empty() ? "" : "  ") + std::string(b);
+          }
+          if (!tr->month.empty()) facts += (facts.empty() ? "" : "  ") + tr->month;
+        }
+        if (player.loading()) ink = t.dim;
+        tip = "Choose it in the table";
+        if (!player.output().empty()) tip += "\nPlaying to " + player.output() + ", the system's default output";
+      }
+      dl->PushClipRect(np, ImVec2(np.x + name_w, np.y + fh), true);
+      const ImVec2 ts = ImGui::CalcTextSize(name.c_str());
+      dl->AddText(ImVec2(np.x, np.y + (fh - ts.y) * 0.5f), hov && tr ? t.text : ink, name.c_str());
+      if (!facts.empty()) {
+        const ImVec2 fs = mf->CalcTextSizeA(msz, 1e9f, 0, facts.c_str());
+        dl->AddText(mf, msz, ImVec2(np.x + ts.x + 2 * g.gap, np.y + (fh - fs.y) * 0.5f), t.dim, facts.c_str());
+      }
+      dl->PopClipRect();
+      if (hov && !tip.empty()) ImGui::SetTooltip("%s", tip.c_str());
+    }
+
+    // the time, mono
+    ImGui::SameLine(0, 0);
+    ImGui::SetCursorPosX(x_right);
+    {
+      const ImVec2 tp = ImGui::GetCursorScreenPos();
+      ImGui::Dummy(ImVec2(time_w, fh));
+      const std::string tm = have ? clock(player.position()) + " / " + clock(len) : "-:-- / -:--";
+      const ImVec2 ts = mf->CalcTextSizeA(msz, 1e9f, 0, tm.c_str());
+      dl->AddText(mf, msz, ImVec2(tp.x + time_w - ts.x, tp.y + (fh - ts.y) * 0.5f), have ? t.text : t.dim, tm.c_str());
+    }
+
+    // the volume: a fader on its side (OUT's, MASTER's), drawn in `text` --
+    // the master's identity in a theme without a channel palette. Drag or the
+    // wheel; a double-click puts it back to full
+    ImGui::SameLine(0, g.region);
+    {
+      const ImVec2 vp = ImGui::GetCursorScreenPos();
+      ImGui::InvisibleButton("##volume", ImVec2(vol_w, fh));
+      float v = player.volume();
+      if (ImGui::IsItemActive()) v = (ImGui::GetIO().MousePos.x - vp.x) / vol_w;
+      if (ImGui::IsItemHovered()) {
+        v += ImGui::GetIO().MouseWheel * 0.03f;
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) v = 1.0f;
+        std::string tip = "The volume, crate's own: drag, or the wheel; double-click for full.\nIt plays to the "
+                          "system's default output (the speaker in the taskbar), and follows it when switched";
+        if (!player.output().empty()) tip += "\nnow: " + player.output();
+        ImGui::SetTooltip("%s", tip.c_str());
+      }
+      if (v != player.volume()) player.set_volume(v);
+      const float f = player.volume(), wh = 1.5f * g.u, cy = vp.y + fh * 0.5f;
+      dl->AddRectFilled(ImVec2(vp.x, cy - wh * 0.5f), ImVec2(vp.x + vol_w, cy + wh * 0.5f), t.step_off, wh * 0.5f);
+      dl->AddRectFilled(ImVec2(vp.x, cy - wh * 0.5f), ImVec2(vp.x + vol_w * f, cy + wh * 0.5f), kit::alpha(t.text, 0.8f),
+                        wh * 0.5f);
+      const float cx = vp.x + vol_w * f;
+      dl->AddRectFilled(ImVec2(cx - g.stroke * 1.5f, cy - fh * 0.3f), ImVec2(cx + g.stroke * 1.5f, cy + fh * 0.3f), t.text);
+      const float gain = volume_gain(f);
+      char b[24];
+      if (gain <= 0) std::snprintf(b, sizeof b, "-inf dB");
+      else std::snprintf(b, sizeof b, "%.1f dB", 20 * std::log10(gain));
+      const ImVec2 bs = mf->CalcTextSizeA(msz, 1e9f, 0, b);
+      dl->AddText(mf, msz, ImVec2(vp.x + vol_w + g.gap + db_w - bs.x, cy - bs.y * 0.5f), t.dim, b);
+      ImGui::SameLine(0, g.gap);
+      ImGui::Dummy(ImVec2(db_w, fh));
+    }
+
+    // ── the overview: the track's shape across the whole width; click or
+    // drag to move. Coloured by frequency, as the DJ software draws a
+    // track (DESIGN.md's exception, MASTER's overview): what has played
+    // whole, what is to come faded ──
+    ImGui::Dummy(ImVec2(0, g.u * 0.5f));
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float bw = ImGui::GetContentRegionAvail().x, bh = std::max(g.u, ImGui::GetContentRegionAvail().y);
+    ImGui::InvisibleButton("##scrub", ImVec2(bw, bh));
+    const bool can = !player.path().empty() && !player.loading() && player.error().empty() && len > 0;
+    if (can && ImGui::IsItemActive()) {
+      const double at = std::clamp((ImGui::GetIO().MousePos.x - p.x) / bw, 0.0f, 1.0f) * len;
+      if (std::fabs(at - player.position()) > 0.05) player.seek(at);
+    }
+    if (can && ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s", clock(std::clamp((ImGui::GetIO().MousePos.x - p.x) / bw, 0.0f, 1.0f) * len).c_str());
+    dl->AddRectFilled(p, ImVec2(p.x + bw, p.y + bh), t.step_off, t.rounding);
+    if (!can) return;
+    const float f = static_cast<float>(std::clamp(player.position() / len, 0.0, 1.0));
+    if (auto ov = player.overview(); ov && !ov->peak.empty()) {
+      const float top = std::max(1e-4f, *std::max_element(ov->peak.begin(), ov->peak.end()));
+      const float cy = p.y + bh * 0.5f, half = (bh * 0.5f - 1) / top;
+      const size_t n = ov->peak.size();
+      for (int x = 0; x < static_cast<int>(bw); ++x) {
+        // every column under this pixel: the loudest of each
+        const size_t b0 = static_cast<size_t>(x / bw * n), b1 = std::max(b0 + 1, static_cast<size_t>((x + 1) / bw * n));
+        float pk = 0, rm = 0, lo = 0, mi = 0, hi = 0;
+        for (size_t b = b0; b < std::min(b1, n); ++b) {
+          pk = std::max(pk, ov->peak[b]), rm = std::max(rm, ov->rms[b]);
+          lo = std::max(lo, ov->lo[b]), mi = std::max(mi, ov->mid[b]), hi = std::max(hi, ov->hi[b]);
+        }
+        // lows red, mids green, highs blue, by their share -- the loudest
+        // band full (the highs weighed up: their energy is far less)
+        const float hiw = hi * 2.5f, most = std::max({lo, mi, hiw, 1e-9f});
+        const ImU32 col = IM_COL32(static_cast<int>(255 * lo / most), static_cast<int>(230 * mi / most),
+                                   static_cast<int>(255 * hiw / most), 255);
+        const float k = x < bw * f ? 1.0f : 0.45f;
+        // a column a pixel wide, filled: crisp, where a line on the pixel's edge smears into two
+        const float x0 = std::floor(p.x) + x, x1 = x0 + 1;
+        dl->AddRectFilled(ImVec2(x0, cy - pk * half), ImVec2(x1, cy - rm * half), kit::alpha(col, 0.35f * k));
+        dl->AddRectFilled(ImVec2(x0, cy + rm * half), ImVec2(x1, cy + pk * half), kit::alpha(col, 0.35f * k));
+        dl->AddRectFilled(ImVec2(x0, cy - rm * half), ImVec2(x1, cy + rm * half), kit::alpha(col, 0.9f * k));
+      }
+    } else {   // not read yet: how far, in `signal`
+      dl->AddRectFilled(p, ImVec2(p.x + bw * f, p.y + bh), kit::alpha(t.signal, 0.5f), t.rounding);
+    }
+    dl->AddLine(ImVec2(p.x + bw * f, p.y), ImVec2(p.x + bw * f, p.y + bh), t.text, 2 * g.stroke);
   });
 }
 

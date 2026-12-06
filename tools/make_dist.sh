@@ -32,6 +32,10 @@ printf '%s\r\n' \
   "  LIBRARY   the tracks by mood, month or shelf; click a column to sort, type in filter to narrow" \
   "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder," \
   "            a BPM tag off the tempo tactus counts, no BPM tag..." \
+  "  PLAYER    along the bottom, under every tab: double-click a track (or Enter) to play it, Space to" \
+  "            pause; previous and next follow the list you played from; click or drag on the overview" \
+  "            to move. It plays to Windows' default output -- the speaker in the taskbar -- and follows" \
+  "            it when you switch there. Click the track's name to find it in the table." \
   "  STICK     the CDJ stick: pick a profile (everything: shelf\\year\\month\\mood\\Artist - Title.mp3)," \
   "            add / match / fresh, and the stick; the plan shows what a build would do, nothing is" \
   "            written until build. Only files crate wrote (crate-stick.json on the stick) are ever" \

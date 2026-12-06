@@ -15,6 +15,12 @@
 // whenever one of them changes, reading only -- and BUILD under it, the one
 // place the window writes anything but its catalogue: copies onto the stick.
 //
+// Under every tab, the PLAYER (2026-12-06, player.hpp): a track out loud on
+// the system's default output -- double-click a row, or Enter; Space plays
+// and pauses -- with the usual transport, the time, the volume, and the
+// track's overview to seek on. Next and previous follow the list it was
+// played from, as it stood then.
+//
 // Everything is drawn from the App, never from a window, so --shot draws
 // what the window would (window.hpp).
 #pragma once
@@ -30,6 +36,7 @@
 #include "catalogue.hpp"
 #include "checks.hpp"
 #include "labels.hpp"
+#include "player.hpp"
 #include "stick.hpp"
 
 struct Theme;
@@ -95,6 +102,14 @@ class App {
   bool stick_busy() const { return plan_job_.valid() || build_job_.valid(); }
   const StickPlan& stick_plan() const { return plan_; }
 
+  // the player: `order` the list it is played from (tracks), so next and
+  // previous follow it; none, the track alone
+  Player player;
+  void play_track(long track, const std::vector<size_t>* order, double at = 0);
+  void step(int dir);     // the next (1) or previous (-1) in that list
+  void play_pause();      // the chosen track when nothing is loaded
+  long playing() const { return playing_; }
+
  private:
   void loaded();          // the catalogue changed: the report, the groups
   void draw_bar(const Theme& t, float scale);
@@ -156,6 +171,15 @@ class App {
   std::string build_result_;            // "built", "stopped", or why it failed; "" before one
   std::vector<std::string> problems_;   // the last build's
   int builds_ = 0;
+
+  // the player's
+  void draw_player(const Theme& t, float scale, float h);
+  void play_at(size_t qi, bool play, double at = 0);
+  long track_of(const std::string& lead) const;   // by its lead file; -1 none
+  std::vector<std::string> queue_;   // the list played from: each track's lead file, below the root
+  size_t qi_ = 0;                    // where in it
+  long playing_ = -1;                // the track loaded, into cat.tracks (-1: none, or gone)
+  long scroll_to_ = -1;              // a track to bring into the table's view
 };
 
 }  // namespace crate

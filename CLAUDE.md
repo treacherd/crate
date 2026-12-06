@@ -68,7 +68,17 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   the window's STICK tab, `crate stick`: a PROFILE (`tracks_data/sticks/`,
   `everything` built in) planned against the stick, then built -- add /
   match / fresh. README "The stick". Not yet in a CDJ: the user's first
-  build is the test (TODO.md). The player tile is next.
+  build is the test (TODO.md).
+- **The player: BUILT 2026-12-06** (the user's "go"), `src/player.*` and
+  the window's foot: the DEFAULT output, as Media Player plays to (the
+  user's question, how WMP does it), followed when switched; standard
+  controls only ("not for now" to more). A load is a worker's (OneDrive
+  may fetch the file first); an MP3 gets a seek table, so a seek is made
+  in the callback between 6 ms fades. `tests/test_player.cpp` drives the
+  callback with no device; on the Mac's own output (outside the sandbox:
+  inside it CoreAudio does not answer, and it says "no audio") it played,
+  paused, moved, changed track and ended. Unheard on the laptop
+  (TODO.md). Intake is next.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -111,3 +121,7 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   `../precession/app/DESIGN.md` with `../shared/look/kit.hpp`, as scenelab's
   does; its entry is in DESIGN.md's Applied. After a change, rebuild the
   zip (`tools/make_dist.sh`): the library is on the Windows laptop.
+- **The player in a session**: `--shot` draws it playing, with no device.
+  The real output answers only outside the sandbox (inside it CoreAudio is
+  miniaudio's silent stand-in, and the player says "no audio"); test it at
+  volume 0 -- the Mac's default output may be the rig's monitors.

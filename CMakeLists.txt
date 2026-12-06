@@ -34,7 +34,8 @@ add_library(crate_core STATIC
   src/checks.cpp
   src/tempo.cpp
   src/tagwrite.cpp
-  src/stick.cpp)
+  src/stick.cpp
+  src/player.cpp)
 target_include_directories(crate_core PUBLIC src)
 find_package(Threads REQUIRED)
 target_link_libraries(crate_core PUBLIC Threads::Threads)
@@ -75,8 +76,9 @@ if(CRATE_TEMPO)
                         "or build with -DCRATE_TEMPO=OFF")
   endif()
   target_link_libraries(crate_core PUBLIC tactus_core tactus_miniaudio)
-  # the tempos crate looks between: wider than tactus's own 118-132 (README, "Tempo")
-  target_compile_definitions(crate_core PUBLIC CRATE_TEMPO CRATE_TEMPO_MIN=100 CRATE_TEMPO_MAX=150)
+  # the tempos crate looks between: wider than tactus's own 118-132 (README, "Tempo").
+  # CRATE_AUDIO: the same miniaudio plays a track (src/player.*)
+  target_compile_definitions(crate_core PUBLIC CRATE_TEMPO CRATE_AUDIO CRATE_TEMPO_MIN=100 CRATE_TEMPO_MAX=150)
 endif()
 
 add_executable(crate src/main.cpp)
@@ -130,6 +132,11 @@ if(CRATE_TEMPO)
   target_link_libraries(test_tempo PRIVATE crate_core)
   add_test(NAME test_tempo COMMAND test_tempo)
   target_compile_options(test_tempo PRIVATE ${CRATE_WARNINGS})
+  # the player, its callback driven by hand: no output opened
+  add_executable(test_player tests/test_player.cpp)
+  target_link_libraries(test_player PRIVATE crate_core)
+  add_test(NAME test_player COMMAND test_player)
+  target_compile_options(test_player PRIVATE ${CRATE_WARNINGS})
 endif()
 target_compile_options(crate_core PRIVATE ${CRATE_WARNINGS})
 target_compile_options(crate PRIVATE ${CRATE_WARNINGS})

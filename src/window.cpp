@@ -89,7 +89,9 @@ int run_window(const std::string& catalogue, const std::string& stick) {
   ImGui_ImplOpenGL3_Init(glsl);
 
   while (!glfwWindowShouldClose(win)) {
-    glfwWaitEventsTimeout(fonts_wanted() ? 0.0 : app.scanning() ? 0.1 : 0.5);
+    // a playing track's playhead moves: 30 frames a second then
+    glfwWaitEventsTimeout(fonts_wanted() ? 0.0 : app.player.playing() || app.player.loading() ? 1.0 / 30
+                                               : app.scanning() ? 0.1 : 0.5);
     app.pump();
     if (app.theme_i != shown_theme) apply_theme(shown_theme = app.theme_i, ui);
     if (fonts_pump()) ImGui_ImplOpenGL3_DestroyFontsTexture();  // characters first drawn last frame
@@ -118,6 +120,7 @@ int run_window(const std::string& catalogue, const std::string& stick) {
 
 int run_shot(const std::string& catalogue, const std::string& dir, int w, int h, const std::string& stick) {
   App app;
+  app.player.no_device();   // drawn, never heard
   if (!app.open(catalogue)) {
     std::fprintf(stderr, "crate: %s\n", app.error.c_str());
     return 1;
@@ -160,6 +163,20 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h,
       for (int f = 0; tab == 2 && app.stick_busy() && f < 600; ++f) {  // the plan, made in the background
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         frame();
+      }
+      // the player: the view's second track playing, a third of the way in,
+      // its overview read (the first row is the chosen one: both show)
+      if (tab == 0 && app.player.path().empty() && app.rows().size() > 1) {
+        const size_t r = app.rows()[1];
+        app.play_track(static_cast<long>(r), &app.rows(), app.cat.media(app.cat.tracks[r]).seconds * 0.35);
+        for (int f = 0; f < 500 && app.player.loading(); ++f) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+          frame();
+        }
+        for (int f = 0; f < 1000 && !app.player.overview(); ++f) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+          frame();
+        }
       }
       if (!app.rows().empty()) {  // the first row chosen, its track shown
         const size_t r = app.rows().front();
