@@ -62,6 +62,10 @@ std::string label_tip(const LabelFound& f) {
   return s;
 }
 
+// TRACK's column at a tab's right: under a quarter of it, 64u at least (a
+// long album or path wraps), 110u at most -- the table keeps the rest
+float info_width(float avail, const Grid& g) { return std::clamp(avail * 0.23f, 64 * g.u, 110 * g.u); }
+
 // a table row you are on: filled `accent` as a list's chosen row, hovered or not
 void push_on(const Theme& t) {
   const ImU32 c = kit::alpha(t.accent, 0.75f);
@@ -547,12 +551,11 @@ void App::draw_bar(const Theme& t, float scale) {
 
 void App::draw_library(const Theme& t, float scale) {
   const Grid g = grid(scale);
-  const ImGuiStyle& st = ImGui::GetStyle();
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float col_w = 60 * g.u;  // the view's four choices, and room
-  const float track_h = ImGui::GetTextLineHeightWithSpacing() * 11 + st.WindowPadding.y * 2;
-  const float main_w = avail.x - col_w - g.region;
+  const float info_w = info_width(avail.x, g);   // TRACK, a column at the right
+  const float main_w = avail.x - col_w - info_w - 2 * g.region;
 
   // ── the column: the view and its groups ──
   const auto& gs = groups();
@@ -583,7 +586,7 @@ void App::draw_library(const Theme& t, float scale) {
   // ── the table, the track ──
   ImGui::SetCursorScreenPos(ImVec2(origin.x + col_w + g.region, origin.y));
   ImGui::BeginGroup();
-  section(t, "tracks", ImVec2(main_w, avail.y - track_h - g.region), [&] {
+  section(t, "tracks", ImVec2(main_w, avail.y), [&] {
     const float head_y = ImGui::GetCursorPosY();
     char head[64];
     std::snprintf(head, sizeof head, "TRACKS");
@@ -606,24 +609,34 @@ void App::draw_library(const Theme& t, float scale) {
     ImGui::SetCursorPosY(std::max(keep_y, ImGui::GetCursorPosY()));
     ImGui::Dummy(ImVec2(0, g.u));
 
+    // Hideable: a right-click on a heading shows or hides a column
     const ImGuiTableFlags tf = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable |
-                               ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg;
+                               ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg | ImGuiTableFlags_Hideable;
     if (ImGui::BeginTable("t", 10, tf, ImGui::GetContentRegionAvail())) {
-      // every column stretches, by weight: the names take what the numbers
-      // leave (a fixed width proved proportional under ScrollY, squeezing them)
+      // the names stretch, by weight, into what the numbers leave; each
+      // number is as wide as its widest value or its heading (and the sort
+      // arrow), so none is cut when TRACK takes the right of the tab
       ImGui::TableSetupScrollFreeze(0, 1);
       const ImGuiTableColumnFlags st = ImGuiTableColumnFlags_WidthStretch;
-      const ImGuiTableColumnFlags down = st | ImGuiTableColumnFlags_PreferSortDescending;
+      ImFont* mf = t.mono ? t.mono : ImGui::GetFont();
+      const float msz = mf->FontSize * ImGui::GetIO().FontGlobalScale;
+      auto fixed = [&](const char* name, const char* widest, ImGuiTableColumnFlags more = 0) {
+        const float w = std::max(mf->CalcTextSizeA(msz, 1e9f, 0, widest).x,
+                                 ImGui::CalcTextSize(name).x + ImGui::GetFontSize());
+        ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed | more, w);
+      };
+      const ImGuiTableColumnFlags down = ImGuiTableColumnFlags_PreferSortDescending;
       ImGui::TableSetupColumn("artist", st | ImGuiTableColumnFlags_DefaultSort, 3.0f);
       ImGui::TableSetupColumn("title", st, 3.6f);
       ImGui::TableSetupColumn("label", st, 2.0f);
-      ImGui::TableSetupColumn("bpm", down, 0.7f);
-      ImGui::TableSetupColumn("key", st, 0.7f);
-      ImGui::TableSetupColumn("mood", st, 0.8f);
-      ImGui::TableSetupColumn("month", down, 0.9f);
-      ImGui::TableSetupColumn("length", st, 0.95f);
-      ImGui::TableSetupColumn("kbps", down, 0.8f);
-      ImGui::TableSetupColumn("copies", down, 1.0f);
+      fixed("bpm", "000.00", down);
+      fixed("key", "Abmin");
+      fixed("mood", "iii");
+      fixed("month", "0000-00", down);
+      fixed("length", "00:00");
+      // in TRACK at the right, so hidden at first, for the names' room
+      fixed("kbps", "000", down | ImGuiTableColumnFlags_DefaultHide);
+      fixed("copies", "0", down | ImGuiTableColumnFlags_DefaultHide);
       ImGui::TableHeadersRow();
       int col = 0;
       bool asc = true;
@@ -695,19 +708,18 @@ void App::draw_library(const Theme& t, float scale) {
       ImGui::EndTable();
     }
   });
-  ImGui::Dummy(ImVec2(0, g.region - 2 * st.ItemSpacing.y));
-  draw_track(t, scale, track_h);
   ImGui::EndGroup();
+  ImGui::SetCursorScreenPos(ImVec2(origin.x + col_w + g.region + main_w + g.region, origin.y));
+  draw_track(t, scale, info_w, avail.y);
 }
 
 void App::draw_checks(const Theme& t, float scale) {
   const Grid g = grid(scale);
-  const ImGuiStyle& st = ImGui::GetStyle();
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float col_w = 60 * g.u;  // the view's four choices, and room
-  const float track_h = ImGui::GetTextLineHeightWithSpacing() * 11 + st.WindowPadding.y * 2;
-  const float main_w = avail.x - col_w - g.region;
+  const float info_w = info_width(avail.x, g);   // TRACK, a column at the right
+  const float main_w = avail.x - col_w - info_w - 2 * g.region;
 
   std::vector<std::pair<std::string, size_t>> kinds;
   std::vector<std::string> tips;
@@ -732,7 +744,7 @@ void App::draw_checks(const Theme& t, float scale) {
 
   ImGui::SetCursorScreenPos(ImVec2(origin.x + col_w + g.region, origin.y));
   ImGui::BeginGroup();
-  section(t, "findings", ImVec2(main_w, avail.y - track_h - g.region), [&] {
+  section(t, "findings", ImVec2(main_w, avail.y), [&] {
     const float head_y = ImGui::GetCursorPosY();
     std::string head = kind >= 0 ? kKinds[kind].name : "findings";
     for (char& c : head) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -772,53 +784,77 @@ void App::draw_checks(const Theme& t, float scale) {
       ImGui::EndTable();
     }
   });
-  ImGui::Dummy(ImVec2(0, g.region - 2 * st.ItemSpacing.y));
-  draw_track(t, scale, track_h);
   ImGui::EndGroup();
+  ImGui::SetCursorScreenPos(ImVec2(origin.x + col_w + g.region + main_w + g.region, origin.y));
+  draw_track(t, scale, info_w, avail.y);
 }
 
-void App::draw_track(const Theme& t, float scale, float h) {
+void App::draw_track(const Theme& t, float scale, float w, float h) {
   const Grid g = grid(scale);
-  const float w = ImGui::GetContentRegionAvail().x;
-  section(t, "track", ImVec2(w, h), [&] {
-    kit::heading(t, "TRACK",
-                 "The chosen track. Its tags are its richest copy's (the first listed); the mood is its TREKK_MOOD, "
-                 "else the comment's (a filed copy's first), else its mood folder's. Its audio is the identity: a hash of the sound as "
-                 "stored, which retagging never changes.");
-    if (selected < 0 || selected >= static_cast<long>(cat.tracks.size())) return;
+  // a column of its own (2026-12-06, the user: "the details panel is too big and track browser too
+  // small"): every fact a row, its label beside it, a long value wrapped; it scrolls if it must
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, v4(t.panel));
+  ImGui::BeginChild("track", ImVec2(w, h), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+  kit::heading(t, "TRACK",
+               "The chosen track. Its tags are its richest copy's (the first listed); the mood is its TREKK_MOOD, "
+               "else the comment's (a filed copy's first), else its mood folder's. Its audio is the identity: a hash "
+               "of the sound as stored, which retagging never changes.");
+  if (selected >= 0 && selected < static_cast<long>(cat.tracks.size())) {
     const Track& tr = cat.tracks[static_cast<size_t>(selected)];
     const Tags& tg = cat.tags(tr);
     const Media& m = cat.media(tr);
-    const float half = (ImGui::GetContentRegionAvail().x - g.region) * 0.5f;
-    const float lab = 18 * g.u;
-    const ImVec2 top = ImGui::GetCursorPos();
-    auto row = [&](float x, const char* name, const std::string& value, bool is_mono = false, ImU32 ink = 0) {
-      ImGui::SetCursorPosX(x);
+    const float x0 = ImGui::GetCursorPosX(), lab = ImGui::CalcTextSize("comment").x + 3 * g.u;
+    const float right = ImGui::GetContentRegionMax().x;
+    auto row = [&](const char* name, const std::string& value, bool is_mono = false, ImU32 ink = 0) {
       ImGui::TextColored(v4(t.dim), "%s", name);
-      ImGui::SameLine(x + lab);
-      ImGui::PushTextWrapPos(x + half);
-      if (is_mono) mono(t, value.c_str(), ink ? ink : t.text);
-      else ImGui::TextColored(v4(ink ? ink : t.text), "%s", value.c_str());
+      ImGui::SameLine(x0 + lab);
+      ImGui::PushTextWrapPos(right);
+      if (is_mono) mono(t, value.empty() ? "-" : value.c_str(), ink ? ink : t.text);
+      else ImGui::TextColored(v4(ink ? ink : t.text), "%s", value.empty() ? "-" : value.c_str());
       ImGui::PopTextWrapPos();
     };
+    auto gap = [&] { ImGui::Dummy(ImVec2(0, g.u)); };
+    ImGui::Dummy(ImVec2(0, g.u));
+
+    // what it is
     std::string artists;
     for (const std::string& a : tr.artists) artists += (artists.empty() ? "" : "  /  ") + a;
-    row(top.x, "title", tg.title);
-    row(top.x, "artist", tr.artists.size() > 1 ? artists : tg.artist);
-    row(top.x, "album", tg.album);
+    row("title", tg.title);
+    row("artist", tr.artists.size() > 1 ? artists : tg.artist);
+    row("album", tg.album);
     {
       const LabelFound* lf = nullptr;
       const std::string label = label_of(static_cast<size_t>(selected), &lf);
-      const char* how = !lf                                    ? ""
-                        : lf->self                               ? (lf->sure == "sure" ? "   self-release" : "   self-release?")
-                        : lf->sure == "likely"                   ? "   likely"
-                                                                 : "";
-      row(top.x, "label", label + how, false, lf ? t.dim : 0);
+      const char* how = !lf                  ? ""
+                        : lf->self             ? (lf->sure == "sure" ? "   self-release" : "   self-release?")
+                        : lf->sure == "likely" ? "   likely"
+                                               : "";
+      row("label", label + how, false, lf ? t.dim : 0);
       if (lf && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", label_tip(*lf).c_str());
     }
-    row(top.x, "genre", tg.genre);
-    row(top.x, "date", tg.date);
-    row(top.x, "bpm", tg.bpm.empty() ? "-" : tg.bpm, true);
+    // what is worth a look about it, near the top: in a short window the
+    // column's foot is scrolled to, and this is what CHECKS is for
+    for (const Finding& f : report.findings)
+      if (f.track == selected) {
+        const std::string line = f.what.substr(0, f.what.find('\n'));
+        std::string name = f.kind;
+        for (size_t k = 0; k < kKindCount; ++k)
+          if (f.kind == kKinds[k].id) name = kKinds[k].name;
+        const size_t colon = line.find(": ");
+        row("check", name + (colon == std::string::npos ? "" : ": " + line.substr(colon + 2)), false, t.hot);
+      }
+    gap();
+    // where it is filed
+    std::string mood = tr.mood.empty() ? "-" : tr.mood + "  (" + tr.mood_from + ")";
+    if (!tr.mood_maybe.empty()) mood += "  maybe " + tr.mood_maybe;
+    row("mood", mood, true);
+    std::string months;
+    for (const std::string& mo : tr.months) months += (months.empty() ? "" : "  ") + mo;
+    row("month", months, true);
+    row("shelf", tr.shelf);
+    gap();
+    // for mixing
+    row("bpm", tg.bpm, true);
     std::string tempo = tr.tempo.by == 0  ? (have_tempo() ? "not measured yet" : "-")
                         : tr.tempo.bpm <= 0 ? "no steady beat"
                                             : "";
@@ -827,50 +863,40 @@ void App::draw_track(const Theme& t, float scale, float h) {
       std::snprintf(tb, sizeof tb, "%.2f  steady %.0f%%", tr.tempo.bpm, tr.tempo.steady * 100);
       tempo = tb;
     }
-    row(top.x, "tempo", tempo, true, tr.tempo.bpm > 0 && tr.tempo.steady >= kSteadyEnough ? t.text : t.dim);
+    row("tempo", tempo, true, tr.tempo.bpm > 0 && tr.tempo.steady >= kSteadyEnough ? t.text : t.dim);
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("The tempo tactus counts through the whole track: the median of the beat it held, and how "
                         "much of the track it held steady (at least 8 beats in a row). Under half: not trusted, and "
                         "not set against the BPM tag.");
-    row(top.x, "key", tg.key, true);
-    row(top.x, "comment", tr.comment);
-
-    const float x = top.x + half + g.region;
-    ImGui::SetCursorPos(ImVec2(x, top.y));
-    std::string mood = tr.mood.empty() ? "-" : tr.mood + "  (" + tr.mood_from + ")";
-    if (!tr.mood_maybe.empty()) mood += "  maybe " + tr.mood_maybe;
-    row(x, "mood", mood, true);
-    std::string months;
-    for (const std::string& mo : tr.months) months += (months.empty() ? "" : "  ") + mo;
-    row(x, "month", months.empty() ? "-" : months, true);
-    row(x, "shelf", tr.shelf.empty() ? "-" : tr.shelf);
-    char b[128];
-    std::snprintf(b, sizeof b, "%s  %s  %d kbps  %d Hz  %d ch", mmss(m.seconds).c_str(), m.format.c_str(), m.kbps,
-                  m.rate, m.channels);
-    row(x, "sound", b, true);
-    row(x, "audio", m.audio.substr(0, 16), true, t.dim);
+    row("key", tg.key, true);
+    row("length", mmss(m.seconds), true);
+    gap();
+    row("genre", tg.genre);
+    row("date", tg.date);
+    row("comment", tr.comment);
+    gap();
+    // the file
+    char b[128];   // two lines: one would break mid-value in a narrow column
+    std::snprintf(b, sizeof b, "%s  %d kbps", m.format.c_str(), m.kbps);
+    row("sound", b, true);
+    std::snprintf(b, sizeof b, "%d Hz  %d ch", m.rate, m.channels);
+    row("", b, true);
+    row("audio", m.audio.substr(0, 16), true, t.dim);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", m.audio.c_str());
     std::vector<size_t> copies = {tr.lead};  // the lead first: the tags are its
     for (size_t c : tr.copies)
       if (c != tr.lead) copies.push_back(c);
     for (size_t k = 0; k < copies.size() && k < 3; ++k) {
       const FileRec& f = cat.files[copies[k]];
-      row(x, k == 0 ? "copies" : "", f.path, false, f.folder.mood.empty() ? t.text : t.dim);
+      row(k == 0 ? (copies.size() > 1 ? "copies" : "file") : "", f.path, false, f.folder.mood.empty() ? t.text : t.dim);
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s\n%s%s", f.path.c_str(), f.media.audio.c_str(),
                           f.folder.mood.empty() ? "" : "\nin a mood folder: the stick's browsing copy");
     }
-    if (tr.copies.size() > 3) row(x, "", "and " + std::to_string(tr.copies.size() - 3) + " more", false, t.dim);
-    for (const Finding& f : report.findings)
-      if (f.track == selected) {
-        const std::string first = f.what.substr(0, f.what.find('\n'));
-        std::string name = f.kind;
-        for (size_t k = 0; k < kKindCount; ++k)
-          if (f.kind == kKinds[k].id) name = kKinds[k].name;
-        const size_t colon = first.find(": ");
-        row(x, "check", name + (colon == std::string::npos ? "" : ": " + first.substr(colon + 2)), false, t.hot);
-      }
-  });
+    if (tr.copies.size() > 3) row("", "and " + std::to_string(tr.copies.size() - 3) + " more", false, t.dim);
+  }
+  ImGui::EndChild();
+  ImGui::PopStyleColor();
 }
 
 // ── STICK ────────────────────────────────────────────────────────────────

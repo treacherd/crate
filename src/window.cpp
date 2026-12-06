@@ -44,6 +44,9 @@ int run_window(const std::string& catalogue, const std::string& stick) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 #endif
   glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+  // filling the screen, as precession's window opens: a library wants the
+  // table's width (1280 x 800 when it is put back down)
+  glfwWindowHint(GLFW_MAXIMIZED, GLFW_TRUE);
   GLFWwindow* win = glfwCreateWindow(1280, 800, "crate", nullptr, nullptr);
   if (!win) {
     std::fprintf(stderr, "crate: the window would not open (OpenGL 3 is needed)\n");

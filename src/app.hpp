@@ -8,9 +8,9 @@
 // Three tabs. LIBRARY: the tracks by a view -- all, by mood, by month, by
 // shelf -- a group of the view chosen in the column, the group's tracks in a
 // table (sorted by any column, narrowed by the filter), the chosen track's
-// facts and copies under it. CHECKS: the kinds of finding in the column,
-// the chosen kind's findings in the table, the track a finding is about
-// under it. STICK (2026-12-06, stick.hpp): a profile, a way to sync and a
+// facts and copies in a column at its right (2026-12-06: the table the full
+// height). CHECKS: the kinds of finding in the column, the chosen kind's
+// findings in the table, the track a finding is about at its right. STICK (2026-12-06, stick.hpp): a profile, a way to sync and a
 // drive in the column; the plan in the table -- made in the background
 // whenever one of them changes, reading only -- and BUILD under it, the one
 // place the window writes anything but its catalogue: copies onto the stick.
@@ -57,7 +57,7 @@ class App {
   int by = 1;                   // the view: 0 all, 1 mood, 2 month, 3 shelf
   std::string group;            // the view's group chosen ("" = the first)
   int kind = -1;                // CHECKS: the kind chosen (-1 = the first found)
-  long selected = -1;           // the track shown under the table
+  long selected = -1;           // the track shown at the table's right
   char filter[160] = {};
 
   // the labels looked up for tracks whose tags name none (labels.hpp):
@@ -119,7 +119,7 @@ class App {
   void draw_build(const Theme& t, float scale, float h);
   void find_sticks();     // the profiles again, and the drives
   std::string plan_key() const;
-  void draw_track(const Theme& t, float scale, float h);
+  void draw_track(const Theme& t, float scale, float w, float h);
   void draw_bpm(const Theme& t, const Track& tr);
   // a column's list: each name with its count at the right (or `right`'s
   // text, where given)

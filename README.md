@@ -38,7 +38,7 @@ With no command, or `crate window [CATALOGUE]`, it opens a **window** over the
 catalogue (`crate.json` beside the program unless one is named): drop the
 library's folder on it to read it. LIBRARY shows the tracks by a view -- all,
 by mood, by month, by shelf -- sorted by any column and narrowed by the
-filter, the chosen track's tags, copies and findings under the table. CHECKS
+filter, the chosen track's tags, copies and findings in a column at its right. CHECKS
 shows the report's findings by kind. STICK builds the CDJ stick ("The stick"
 below; `--stick DRIVE` opens on it). `--shot DIR` draws it into PNGs instead,
 every theme (how it is seen from a session with no screen). It opens in
