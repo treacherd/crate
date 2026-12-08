@@ -33,7 +33,9 @@
 // name given by hand is the user's, and stays.
 #pragma once
 
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "catalogue.hpp"
@@ -71,6 +73,11 @@ std::string renamed(const std::string& rel, const std::string& old_title, const 
 bool apply_tidy(const std::string& root, const std::string& rel, const std::string& old_title, const Tidy& t,
                 std::string& new_rel, std::string& err, std::string& note);
 
+// a file renamed, tried again for up to ten seconds while another program
+// holds it a moment -- OneDrive uploading it just after a write, tactus
+// counting its tempo -- as Windows will not rename an open file
+void rename_retrying(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec);
+
 // the label to tell in an artist tag: the label tag, else the one looked up
 // -- never an artist's own page, whose "label" is the artist (Ted Amber
 // selling his own Pattern073 is no label in the artist tag)
@@ -80,6 +87,7 @@ std::string label_for_names(const Tags& g, const Labels* labels);
 struct TidyJob {
   std::string rel, old_title;
   Tidy tidy;
+  std::string old_artist, audio;   // for the log (tidylog.hpp)
 };
 std::vector<TidyJob> tidy_jobs(const Catalogue& c, size_t track, const std::string& label);
 

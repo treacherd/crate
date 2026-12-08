@@ -23,7 +23,8 @@ cp "$here/../precession/app/third_party/fonts/"*.ttf "$win/fonts/"
 printf '%s\r\n' \
   "crate: the DJ library -- every track once, its copies folded, its moods, months and shelves as views --" \
   "and the CDJ stick built from it. It writes its catalogue (crate.json), COPIES onto a stick when you" \
-  "build one, and into your audio files only when you say: a mood typed and Enter, or tidy (CHECKS)." \
+  "build one, and into your audio files two things: a mood typed and Enter, and the names -- tidied" \
+  "by itself each time it reads the library (CHECKS > names tidied lists them; undo puts any back)." \
   "" \
   "Double-click crate.exe (Windows asks once for an unsigned program: More info, then Run anyway)." \
   "Drop the library's folder (tracks) on the window: it reads every file and keeps the catalogue in" \
@@ -35,9 +36,12 @@ printf '%s\r\n' \
   "            click anywhere else, closes it with nothing written. Space still pauses meanwhile." \
   "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder," \
   "            a BPM tag off the tempo tactus counts, no BPM tag..." \
-  "            names to tidy: each title down to the track's own name (an artist in front moved into" \
-  "            the artist tag; catalogue numbers, (Original Mix) and the like off). tidy writes the rows" \
-  "            shown -- type in filter to try one first -- and renames each file to match." \
+  "            names tidied: each title down to the track's own name (an artist in front moved into" \
+  "            the artist tag; catalogue numbers, (Original Mix) and the like off), each file renamed" \
+  "            to match -- done by itself after every read (a drop, rescan), newest first, tidied N" \
+  "            in the bar. undo puts the rows shown back (type in filter for one) and keeps them as" \
+  "            they are: crate never tidies them again. names to tidy: what a read left (the track" \
+  "            playing then -- the next rescan takes it); tidy writes them now." \
   "  PLAYER    along the bottom, under every tab: double-click a track (or Enter) to play it, Space to" \
   "            pause; previous and next follow the list you played from; click or drag on the overview" \
   "            to move. It plays to Windows' default output -- the speaker in the taskbar -- and follows" \
@@ -68,7 +72,7 @@ printf '%s\r\n' \
   "  crate tag FILE TREKK_MOOD=ii              writes crate's own fields into FILE (checked, then" \
   "                                           swapped in)" \
   "  crate tidy crate.json [--go]             the names to tidy, as CHECKS lists them; --go writes" \
-  "                                           them all (then rescan)" \
+  "                                           them all, into the same log (then rescan)" \
   "  crate stick E:\\ [--profile NAME] [--sync add|match|fresh] [--go]" \
   "                                           the stick's plan, no window; --go builds it" > "$win/README.txt"
 (cd "$dist" && zip -qr crate-windows.zip crate-windows)

@@ -35,6 +35,7 @@ add_library(crate_core STATIC
   src/tempo.cpp
   src/tagwrite.cpp
   src/names.cpp
+  src/tidylog.cpp
   src/stick.cpp
   src/player.cpp)
 target_include_directories(crate_core PUBLIC src)
@@ -127,6 +128,12 @@ if(CRATE_WINDOW)
     target_compile_definitions(test_mood PRIVATE GUI_FONT_DIR="${THIRD}/fonts/")
     target_link_libraries(test_mood PRIVATE crate_core crate_imgui)
     add_test(NAME test_mood COMMAND test_mood)
+    # names tidied by themselves on every read, the log, and undo
+    add_executable(test_tidied tests/test_tidied.cpp src/app.cpp ${LOOK}/themes.cpp ${LOOK}/kit.cpp)
+    target_include_directories(test_tidied PRIVATE ${LOOK} tests)
+    target_compile_definitions(test_tidied PRIVATE GUI_FONT_DIR="${THIRD}/fonts/")
+    target_link_libraries(test_tidied PRIVATE crate_core crate_imgui)
+    add_test(NAME test_tidied COMMAND test_tidied)
   endif()
 endif()
 if(WIN32)

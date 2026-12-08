@@ -3,9 +3,12 @@
 // It shows the catalogue and the checks, and writes the catalogue -- after a
 // rescan, and as tempos are measured (tactus, tempo.hpp), which it does in
 // the background for every track not yet measured. Into the library it
-// writes one thing, on the user's word: CHECKS "names to tidy" (names.hpp,
-// 2026-12-06), the title and artist tags of the rows shown, each file
-// renamed to match where it carries the store's name.
+// writes the names and the moods. Each time it reads the library -- a
+// folder dropped, rescan -- it tidies the names by itself (names.hpp; the
+// user, 2026-12-06: "a programme that automatically corrects these on drag
+// in"): the title and artist tags, each file renamed to match where it
+// carries the store's name, every change in a log (tidylog.hpp) that CHECKS
+// "names tidied" shows and can undo. The moods: below.
 //
 // Three tabs. LIBRARY: the tracks by a view -- all, by mood, by month, by
 // shelf -- a group of the view chosen in the column, the group's tracks in a
@@ -99,16 +102,25 @@ class App {
   void draw(float scale);
 
   // CHECKS "names to tidy": the tracks of the rows shown tidied (names.hpp),
-  // every copy, in the background; a rescan after. The playing file is left
-  // (a tidy may rename it, and the player plays it by name): tidy again
+  // every copy, in the background, each change logged and read back into
+  // the catalogue. The playing file is left (a tidy may rename it, and the
+  // player plays it by name): the next read tidies it. A read does this
+  // itself, for every name to tidy, once it is done
   void tidy(const std::vector<size_t>& findings);
+  // CHECKS "names tidied": the tidies of the rows shown put back -- title,
+  // artist, file name -- and the tracks kept as they are from then on
+  void undo(const std::vector<size_t>& findings);
   bool tidying() const { return tidy_job_.valid(); }
+  // the names tidied, as the log beside the catalogue holds them
+  const std::vector<TidyEntry>& tidy_log() const { return tidy_log_; }
 
   // LIBRARY: the mood cell of `track` opened to type into (-1 closes it)
   void edit_mood(long track);
   long editing_mood() const { return mood_edit_; }
   // moods typed and not yet written into their files
   bool writing_moods() const { return mood_job_.valid() || !mood_queue_.empty(); }
+  // the moods that could not be written ("file: why")
+  const std::vector<std::string>& mood_problems() const { return mood_problems_; }
   // where each mood cell was last drawn, its centre on the screen (for a
   // test to click; rows off screen are not there)
   const std::map<long, std::pair<float, float>>& mood_cells() const { return mood_cells_; }
@@ -199,17 +211,34 @@ class App {
   std::vector<std::string> problems_;   // the last build's
   int builds_ = 0;
 
-  // the tidy's: what to write, made on the window's thread; how it went
+  // the tidy's (or an undo's): what to write, made on the window's thread;
+  // how it went, each file written read again for the catalogue
   struct TidyRun {
+    bool undo = false, automatic = false;
     std::atomic<size_t> done{0};
     size_t total = 0, written = 0, renamed = 0;
     std::vector<std::string> problems;   // "file: why"
+    struct Done {
+      std::string from, to;   // below the root
+      FileRec file;           // read again at `to`
+      bool read = false;      // false: it could not be (the next rescan will)
+    };
+    std::vector<Done> files;
   };
   std::future<void> tidy_job_;
   std::shared_ptr<TidyRun> tidy_run_;
-  std::string tidy_result_;              // "tidied N" once one has run
+  std::string tidy_result_;              // "tidied N" / "put back N" once one has run
   std::vector<std::string> tidy_problems_;
+  std::vector<TidyEntry> tidy_log_;      // the log beside the catalogue
+  bool tidy_wanted_ = false;             // a read done: its names to tidy, once nothing else writes
+  std::string tidy_said_;                // the bar's word after a read's tidy: "tidied N"
+  void tidy_all();
+  void stop_measuring();   // what it has measured kept; measure() goes on later
+  void tidy_tracks(const std::vector<size_t>& findings, bool automatic);
+  void take_tidy();
   void draw_tidy(const Theme& t, float scale);
+  void draw_undo(const Theme& t, float scale);
+  void draw_tidy_result(const Theme& t, float scale);
 
   // the mood typed into a cell: the one open, and the writes, one track at
   // a time, each re-read into the catalogue when written

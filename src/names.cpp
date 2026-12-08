@@ -2,11 +2,13 @@
 #include "names.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <regex>
 #include <system_error>
+#include <thread>
 
 #include "tagwrite.hpp"
 #include "text.hpp"
@@ -178,13 +180,31 @@ bool apply_tidy(const std::string& root, const std::string& rel, const std::stri
     note_out = "tags written; not renamed: " + fs::u8path(to).filename().u8string() + " is there already";
     return true;
   }
-  fs::rename(file, dest, ec);
+  rename_retrying(file, dest, ec);
   if (ec) {
     note_out = "tags written; not renamed: " + ec.message();
     return true;
   }
   new_rel = to;
   return true;
+}
+
+void rename_retrying(const fs::path& from, const fs::path& to, std::error_code& ec) {
+  for (int tries = 0;; ++tries) {
+    fs::rename(from, to, ec);
+    if (!ec) return;
+#ifdef _WIN32
+    // held: a sharing or lock violation, or access denied (as _wrename says it)
+    const int e = ec.value();
+    const bool held = e == 32 || e == 33 || e == 5 || ec == std::errc::permission_denied ||
+                      ec == std::errc::device_or_resource_busy;
+    if (held && tries < 100) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      continue;
+    }
+#endif
+    return;
+  }
 }
 
 std::string label_for_names(const Tags& g, const Labels* labels) {
@@ -200,7 +220,7 @@ std::vector<TidyJob> tidy_jobs(const Catalogue& c, size_t track, const std::stri
     const Tags& g = c.files[i].media.tags;
     if (g.title.empty()) continue;
     const Tidy n = tidy_name(g.artist, g.title, label);
-    if (n.changed) out.push_back({c.files[i].path, g.title, n});
+    if (n.changed) out.push_back({c.files[i].path, g.title, n, g.artist, c.files[i].media.audio});
   }
   return out;
 }

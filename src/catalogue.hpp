@@ -84,6 +84,10 @@ void fold(Catalogue& c);
 // false, the record as it was, if it cannot be read
 bool reread(const std::string& root, FileRec& f);
 
+// one of crate's own fields as a copy carries it (tagwrite.hpp): "TXXX:NAME"
+// in ID3, "name" in a Vorbis comment; "" if it has none
+std::string own_field(const Tags& t, const std::string& name);
+
 // artist + title + duration to 2 s, normalised; "" without artist or title
 std::string identity(const Tags& t, double seconds);
 

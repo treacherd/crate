@@ -20,6 +20,7 @@
 #include "checks.hpp"
 #include "labels.hpp"
 #include "names.hpp"
+#include "tidylog.hpp"
 #include "stick.hpp"
 #include "tagwrite.hpp"
 #ifdef CRATE_WINDOW
@@ -87,11 +88,14 @@ void usage() {
                "replaced only once its audio is checked unchanged.\n"
 #ifdef CRATE_WINDOW
                "window (or no command): the catalogue in a window (crate.json beside the program if\n"
-               "none is named; drop a library's folder on it to read one). --shot DIR: PNGs of it.\n"
+               "none is named; drop a library's folder on it to read one). Each time it reads the\n"
+               "library it tidies the names, as tidy --go, and keeps them in the same log, where\n"
+               "CHECKS > names tidied can undo them. --shot DIR: PNGs of it.\n"
 #endif
                "tidy: the names to tidy (title and artist tags: the track's own name only), as\n"
                "CHECKS lists them; --go writes them into every copy, renaming each file that carries\n"
-               "the store's name for its old title. Rescan after.\n"
+               "the store's name for its old title, and logs each change beside the catalogue\n"
+               "(CATALOGUE.tidied.jsonl; the window's undo reads it). Rescan after.\n"
                "stick: the library's tracks onto a CDJ stick (a drive or folder) by a profile\n"
                "(tracks_data/sticks/NAME.toml; built in: everything -- shelf/year/month/mood/\n"
                "Artist - Title). Prints the plan; --go builds it. add writes what is new or changed,\n"
@@ -220,7 +224,10 @@ int tidy(const std::vector<std::string>& a, const std::string& program) {
   crate::Labels labels;
   const std::string lf = crate::find_labels(a[2], program);
   if (!lf.empty() && !crate::load_labels(lf, labels, err)) std::fprintf(stderr, "crate: labels: %s\n", err.c_str());
-  const crate::Report r = crate::check(c, &labels);
+  const std::string log = crate::tidy_log_path(a[2]);
+  const std::vector<crate::TidyEntry> tidied = crate::read_tidy_log(log);
+  const crate::Report r = crate::check(c, &labels, &tidied);
+  const std::string when = crate::now_stamp();
   size_t tracks = 0, files = 0, written = 0, renamed = 0, problems = 0;
   for (const crate::Finding& f : r.findings) {
     if (f.kind != "names" || f.track < 0) continue;
@@ -237,6 +244,8 @@ int tidy(const std::vector<std::string>& a, const std::string& program) {
         continue;
       }
       ++written;
+      if (!crate::append_tidy_log(log, {crate::tidy_entry(j, to, when)}, why))
+        ++problems, std::printf("  %s: %s\n", j.rel.c_str(), why.c_str());
       if (to != j.rel) ++renamed, std::printf("  -> %s\n", to.c_str());
       if (!note.empty()) ++problems, std::printf("  %s: %s\n", j.rel.c_str(), note.c_str());
     }

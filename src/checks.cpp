@@ -48,16 +48,21 @@ const Kind kKinds[] = {
      "A title carrying more than the track's own name -- an artist in front (Bandcamp's artist tag names whoever "
      "sells the record, so the one in the title moves into the artist tag), a catalogue number, a vinyl side, "
      "(Original Mix) -- or artists the old organiser joined with \"/ \". Each row: the name it would get, <-, "
-     "the name it has. tidy writes the title and artist tags of the rows shown, and renames each file that "
-     "carries the store's name for its old title."},
+     "the name it has. crate tidies them itself each time it reads the library; these are left over -- the "
+     "track was playing, or its file could not be written. tidy writes the rows shown."},
+    {"tidied", "names tidied",
+     "Names crate tidied, newest first (from its log, beside the catalogue): the name now, <-, the name it had. "
+     "undo puts the rows shown back -- title, artist and file name -- and keeps them as they are: crate will not "
+     "tidy them again (TREKK_NAME=kept in the file)."},
     {"no-mood", "no mood", "Neither the comment, crate's TREKK_MOOD field nor a mood folder gives a mood."},
     {"artists-joined", "artists joined", "Several artists in one artist tag, as the shops write them: split in the catalogue, the file left as it is."},
     {"bpm-off", "BPM off", "The BPM tag and the tempo tactus counts through the track differ by more than 1 bpm -- or the tag is double or half of it. Only tempos tactus held steady through half the track or more."},
     {"no-bpm", "no BPM", "No BPM tag; the tempo tactus counts is beside it, to fill it in with."}};
 const size_t kKindCount = sizeof kKinds / sizeof *kKinds;
 
-Report check(const Catalogue& c, const Labels* labels) {
+Report check(const Catalogue& c, const Labels* labels, const std::vector<TidyEntry>* tidied) {
   Report r;
+  const std::set<std::string> kept = tidied ? kept_as_is(*tidied) : std::set<std::string>();
   long ti = -1;  // the track being checked
   auto add = [&](const std::string& k, const std::string& w) { r.findings.push_back({k, w, ti}); };
 
@@ -121,7 +126,10 @@ Report check(const Catalogue& c, const Labels* labels) {
     }
     if (g.artist.empty() || g.title.empty()) add("untagged", c.files[t.lead].path + ": no " + (g.artist.empty() ? "artist" : "title"));
     // the name: only the track's own (names.hpp)
-    if (!g.title.empty()) {
+    bool keep = false;   // undone: kept as it is (the log says so, or the file)
+    for (size_t i : t.copies)
+      keep = keep || kept.count(c.files[i].media.audio) || own_field(c.files[i].media.tags, "TREKK_NAME") == "kept";
+    if (!g.title.empty() && !keep) {
       const Tidy n = tidy_name(g.artist, g.title, label_for_names(g, labels));
       if (n.changed) {
         std::string why;
@@ -145,6 +153,25 @@ Report check(const Catalogue& c, const Labels* labels) {
         else if (std::fabs(2 * tag - m) <= 2.0) add("bpm-off", name(c, t) + ": the tag " + g.bpm + " is half: " + counted);
         else add("bpm-off", name(c, t) + ": the tag " + g.bpm + ", " + counted);
       }
+    }
+  }
+
+  // the names tidied and standing, newest first, a track once
+  if (tidied) {
+    std::vector<long> owner(c.files.size(), -1);
+    for (size_t k = 0; k < c.tracks.size(); ++k)
+      for (size_t i : c.tracks[k].copies) owner[i] = static_cast<long>(k);
+    std::set<long> shown;
+    auto said = [](const std::string& artist, const std::string& title) {
+      return artist.empty() ? title : artist + " - " + title;
+    };
+    for (const TidyEntry& e : standing(*tidied)) {
+      const auto it = std::lower_bound(c.files.begin(), c.files.end(), e.to,
+                                       [](const FileRec& f, const std::string& p) { return f.path < p; });
+      if (it == c.files.end() || it->path != e.to) continue;   // gone, or moved since
+      ti = owner[static_cast<size_t>(it - c.files.begin())];
+      if (ti < 0 || !shown.insert(ti).second) continue;
+      add("tidied", said(e.artist, e.title) + "  <-  " + said(e.artist_was, e.title_was) + "\n" + e.when);
     }
   }
 

@@ -88,6 +88,15 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   Rehearsed on a store-shaped copy: 202 written, 193 renamed, every other
   tag the same by crate's reader and by ffprobe. Not yet run on the
   laptop's store -- the user's (TODO.md).
+- **Names tidied BY ITSELF: BUILT 2026-12-06** (the user: "a programme
+  that automatically corrects these on drag in"): every read in the window
+  (a drop, rescan -- never an open) tidies every name to tidy, the playing
+  track left for the next read; each change a line in
+  `NAME.tidied.jsonl` beside the catalogue (`src/tidylog.*`); CHECKS >
+  "names tidied" lists them and **undo** puts any back and keeps it
+  (TREKK_NAME=kept in the file, so it holds without the log). README
+  "Tidying names"; `tests/test_tidied.cpp`. Unrun on the laptop: the
+  first rescan with the new zip tidies the ~202 at once (TODO.md).
 - **Moods typed: BUILT 2026-12-06** (the user: "click the mood field in
   the browser, type mood tag and press enter, this writes it to TREKK_MOOD,
   then you can just go through and play the tracks as you go"; "if you
@@ -114,8 +123,10 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   (2026-12-06). What crate may write is `tagwrite.cpp`'s `writable()`: its
   own TREKK_ fields, and the title and artist (2026-12-06, for tidying
   names) -- widen it only on the user's word. A mood typed in LIBRARY is
-  written on Enter alone (the user's go, 2026-12-06), never on a click off. A rename is tidy's alone, and
-  only of a file carrying the store's name for its old title. The reorganisation writes only into its NEW folder's
+  written on Enter alone (the user's go, 2026-12-06), never on a click off. Names are tidied on every
+  read (the user's go, 2026-12-06), each change logged, never a track kept as it is (TREKK_NAME=kept).
+  A rename is tidy's (and its undo's) alone, and only of a file carrying the store's name for its old
+  title. The reorganisation writes only into its NEW folder's
   copies, and never moves or deletes the old. Every tag write goes through `write_fields` (copy, write,
   check the audio, rename) -- never TagLib on an original directly. The library copy under
   `software/tactus/train/data/tracks/` is READ ONLY in any case: tactus's

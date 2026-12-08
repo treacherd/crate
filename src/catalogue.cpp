@@ -87,16 +87,6 @@ bool richer(const FileRec& a, const FileRec& b) {
   return a.path.size() < b.path.size();
 }
 
-// one of crate's own fields as a copy carries it (tagwrite.hpp): "TXXX:NAME"
-// in ID3, "name" in a Vorbis comment
-std::string own_field(const Tags& t, const std::string& name) {
-  std::string low;
-  for (unsigned char ch : name) low += static_cast<char>(std::tolower(ch));
-  for (const auto& [k, v] : t.extra)
-    if (k == "TXXX:" + name || k == low) return v;
-  return "";
-}
-
 // "YYYY-MM", else ""
 std::string valid_month(const std::string& s) {
   if (s.size() != 7 || s[4] != '-') return "";
@@ -254,6 +244,16 @@ Catalogue scan(const std::string& root, const Catalogue* previous, int threads,
   }
   fold(c);
   return c;
+}
+
+// one of crate's own fields as a copy carries it (tagwrite.hpp): "TXXX:NAME"
+// in ID3, "name" in a Vorbis comment
+std::string own_field(const Tags& t, const std::string& name) {
+  std::string low;
+  for (unsigned char ch : name) low += static_cast<char>(std::tolower(ch));
+  for (const auto& [k, v] : t.extra)
+    if (k == "TXXX:" + name || k == low) return v;
+  return "";
 }
 
 bool reread(const std::string& root, FileRec& f) {

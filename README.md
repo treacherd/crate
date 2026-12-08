@@ -190,19 +190,55 @@ the title as downloaded. Fixes made by hand in a file's NAME were lost when
 the store was built from the tags (`reorganise.py`), Jyoel's among them;
 tidying the tags fixes them for good, and the store's names follow.
 
-**tidy**, over the list, writes the title and artist of **the rows shown**
-(the filter narrows them: try one first) into every copy of each track,
-after an "are you sure", in the background; the library is read again
-after. Each file is renamed to match where it carries the store's name for
-its OLD title (`NN - Title.ext`, a clash's ` (2)` kept, a shortened name cut
+**By itself, on every read** (the user, 2026-12-06: "a programme that
+automatically corrects these on drag in"): each time the window reads the
+library -- a folder dropped on it, **rescan** -- it tidies every name to
+tidy once the read is done, with no question, in the background, and says
+**tidied N** in the bar (a click there opens the list). Tempo counting
+pauses meanwhile, since Windows will not rename a file tactus has open, and
+a rename held a moment by another program (OneDrive uploading) is tried
+again for up to ten seconds. Each file written is read again into the
+catalogue in place -- no second read -- and the chosen track, the play
+list and any mood typed meanwhile follow it to its new name. Opening a
+catalogue reads nothing, so tidies nothing. **The track in the player is
+left** (a tidy may rename it, and the player plays it by name): the next
+read tidies it.
+
+Each file is renamed to match where it carries the store's name for its
+OLD title (`NN - Title.ext`, a clash's ` (2)` kept, a shortened name cut
 to the same room) -- a name given by hand stays, and a name already taken
 is left, said. The store's names are composed Unicode (NFC), as
 `reorganise.py` made them; a tag may spell `ș` as `s` + a mark, so the
 match normalises with the system's own (Windows `NormalizeString`, macOS
-CoreFoundation). The playing file is left (a tidy may rename it, and the
-player plays it by name): tidy again. The album and album artist are not touched, so the
-folders stay. `crate tidy CATALOGUE` lists the same from a console, and
-`--go` writes it.
+CoreFoundation). The album and album artist are not touched, so the
+folders stay.
+
+**names to tidy** then holds only what a read left -- the track that was
+playing, a file that could not be written -- and its **tidy** writes the
+rows shown at once. `crate tidy CATALOGUE` lists the same from a console,
+and `--go` writes it, into the same log.
+
+**The log.** Every change is a line in `NAME.tidied.jsonl` beside the
+catalogue (`crate.json` -> `crate.tidied.jsonl`): the file's audio
+identity, its path, title and artist before and after, and when. It is
+only appended to. CHECKS > **names tidied** lists the tidies standing,
+newest first (the name now `<-` the name it had); TRACK shows a track's as
+`tidied  from ...`.
+
+**undo**, over names tidied, puts back **the rows shown** (filter for one),
+after an "are you sure": title, artist and file name, in every copy (a
+file whose old name has been taken since gets its tags back and keeps its
+name, said). A track undone is **kept as it is**: no read tidies it again.
+The log says so (an undo line), and so does the file -- `TREKK_NAME=kept`
+-- so it holds if the log is lost (a catalogue begun again).
+
+`tests/test_tidied.cpp` drives the window with no screen over a library
+made in the test, 30 checks: a read tidies (both copies of a track, a
+hand-given name kept), the player's track left and tidied by the next
+read, an undo putting both copies back and keeping them, a mood typed
+during a tidy landing in the renamed file, the log lost and the kept track
+still kept. Seen with `--shot` over a scratch copy of 40 library files:
+35 tidied and listed, none left.
 
 Rehearsed 2026-12-06 on a store built as `reorganise.py` builds it from the
 library copy's 202 tracks to tidy and 6 others: 202 written, 193 renamed

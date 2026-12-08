@@ -101,6 +101,7 @@ bool App::open(const std::string& catalogue) {
   }
   path = catalogue;
   error.clear();
+  tidy_log_ = read_tidy_log(tidy_log_path(path));
   std::error_code ec;
   if (!std::filesystem::exists(std::filesystem::u8path(catalogue), ec)) {
     cat = Catalogue();
@@ -152,7 +153,7 @@ void App::loaded() {
   for (size_t i = 0; i < cat.tracks.size(); ++i)
     if (const LabelFound* f = labels.of(cat.tags(cat.tracks[i])))
       label_found_[i] = static_cast<long>(f - labels.found.data());
-  report = check(cat, &labels);
+  report = check(cat, &labels, &tidy_log_);
   ++version_;
   rows_key_.clear();
   groups_key_.clear();
@@ -161,8 +162,9 @@ void App::loaded() {
 }
 
 void App::rescan(const std::string& root) {
-  if (scanning() || writing_moods()) return;
+  if (scanning() || writing_moods() || tidying()) return;
   error.clear();
+  tidy_said_.clear();
   scan_root_ = root;
   done_ = std::make_shared<std::atomic<size_t>>(0);
   total_ = std::make_shared<std::atomic<size_t>>(0);
@@ -281,12 +283,13 @@ void App::pump() {
       return d;
     });
   }
+  if (tidy_wanted_ && !scanning() && !tidying() && !writing_moods()) {
+    tidy_wanted_ = false;
+    tidy_all();
+  }
   if (tidying() && tidy_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     tidy_job_.get();
-    tidy_result_ = "tidied " + std::to_string(tidy_run_->written);
-    tidy_problems_ = tidy_run_->problems;
-    tidy_run_.reset();
-    rescan(cat.root);   // the files changed: read them again
+    take_tidy();
   }
   if (measuring()) {
     const bool finished = tempo_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
@@ -309,6 +312,7 @@ void App::pump() {
   selected = -1;
   loaded();
   measure();
+  tidy_wanted_ = true;   // its names, tidied by themselves (the user: "automatically corrects these on drag in")
 }
 
 // ── the views ────────────────────────────────────────────────────────────
@@ -550,8 +554,12 @@ void App::draw_bar(const Theme& t, float scale) {
     std::snprintf(b, sizeof b, "read %zu of %zu", done_ ? done_->load() : 0, total_ ? total_->load() : 0);
     mono(t, b, t.dim);
   } else if (tidying()) {
-    std::snprintf(b, sizeof b, "tidy %zu of %zu", tidy_run_->done.load(), tidy_run_->total);
+    std::snprintf(b, sizeof b, "%s %zu of %zu", tidy_run_->undo ? "undo" : "tidy", tidy_run_->done.load(),
+                  tidy_run_->total);
     mono(t, b, t.dim);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s", tidy_run_->undo ? "Names being put back as they were."
+                                              : "Names being tidied: each title down to the track's own name.");
   } else if (writing_moods()) {
     std::snprintf(b, sizeof b, "mood %zu", mood_queue_.size() + (mood_job_.valid() ? 1 : 0));
     mono(t, b, t.dim);
@@ -561,7 +569,19 @@ void App::draw_bar(const Theme& t, float scale) {
     if (kit::action(t, "rescan", false, 0, true)) rescan(cat.root);
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("Read the folder again: new, changed and gone files. Files unchanged since the last read "
-                        "are taken from the catalogue. Writes the catalogue only, never an audio file.");
+                        "are taken from the catalogue. Then the names are tidied, as after every read (CHECKS > "
+                        "names tidied).");
+  }
+  if (!tidy_said_.empty() && !tidying()) {   // a read's tidy: what it did, a click away
+    ImGui::SameLine(0, g.gap * 3);
+    if (kit::action(t, tidy_said_.c_str(), false)) {
+      want_tab = 1;
+      for (size_t k = 0; k < kKindCount; ++k)
+        if (std::string(kKinds[k].id) == "tidied") kind = static_cast<int>(k);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Names tidied as the library was read: each title down to the track's own name. Click for "
+                        "the list, where undo puts any back.");
   }
   if (measuring()) {
     ImGui::SameLine(0, g.gap * 3);
@@ -785,8 +805,9 @@ void App::draw_checks(const Theme& t, float scale) {
       if (kinds[k].second) kind = static_cast<int>(k);
   section(t, "kinds", ImVec2(col_w, avail.y), [&] {
     kit::heading(t, "CHECKS",
-                 "What is worth a look in the library, found by reading it. crate fixes one kind, on your word: "
-                 "names to tidy (its tidy, over the list). The rest are for you to look at.");
+                 "What is worth a look in the library, found by reading it. crate fixes one kind itself: the names, "
+                 "tidied each time it reads the library -- names tidied lists them, and undo puts any back. The "
+                 "rest are for you to look at.");
     ImGui::Dummy(ImVec2(0, g.u));
     int clicked;
     draw_list(t, scale, kinds, kind >= 0 ? kinds[static_cast<size_t>(kind)].first : "", tips, clicked);
@@ -803,6 +824,7 @@ void App::draw_checks(const Theme& t, float scale) {
     ImGui::SameLine(0, g.gap);
     mono(t, std::to_string(rows_.size()).c_str(), t.dim);
     if (kind >= 0 && std::string(kKinds[kind].id) == "names") draw_tidy(t, scale);
+    if (kind >= 0 && std::string(kKinds[kind].id) == "tidied") draw_undo(t, scale);
     const float fw = 3 * g.knob;
     const float keep_y = ImGui::GetCursorPosY();
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - fw, head_y));
@@ -983,12 +1005,22 @@ void App::take_mood(MoodDone d) {
 
 // ── tidying names (2026-12-06, names.hpp) ───────────────────────────────
 
-void App::tidy(const std::vector<size_t>& findings) {
+void App::tidy(const std::vector<size_t>& findings) { tidy_tracks(findings, false); }
+
+void App::tidy_all() {
+  std::vector<size_t> all;
+  for (size_t i = 0; i < report.findings.size(); ++i)
+    if (report.findings[i].kind == "names") all.push_back(i);
+  if (!all.empty()) tidy_tracks(all, true);
+}
+
+void App::tidy_tracks(const std::vector<size_t>& findings, bool automatic) {
   if (tidying() || scanning() || writing_moods() || cat.root.empty()) return;
   namespace fs = std::filesystem;
   auto jobs = std::make_shared<std::vector<TidyJob>>();
   const std::string playing_path = player.path();
   auto run = std::make_shared<TidyRun>();
+  run->automatic = automatic;
   for (size_t fi : findings) {
     if (fi >= report.findings.size()) continue;
     const Finding& f = report.findings[fi];
@@ -997,27 +1029,143 @@ void App::tidy(const std::vector<size_t>& findings) {
     for (TidyJob& j : tidy_jobs(cat, track, label_for_names(cat.tags(cat.tracks[track]), &labels))) {
       const fs::path full = fs::u8path(cat.root) / fs::u8path(j.rel);
       if (!playing_path.empty() && full == fs::u8path(playing_path))
-        run->problems.push_back(j.rel + ": playing, so left -- tidy again once another track plays");
+        run->problems.push_back(j.rel + ": in the player, so left -- the next read tidies it");
       else
         jobs->push_back(std::move(j));
     }
   }
+  if (jobs->empty() && automatic) return;   // nothing a read need say
+  // tactus off the files while they are written and renamed (Windows will
+  // not rename a file it has open); on again once they are
+  stop_measuring();
   run->total = jobs->size();
   tidy_run_ = run;
   tidy_result_.clear();
   tidy_problems_.clear();
-  tidy_job_ = std::async(std::launch::async, [root = cat.root, jobs, run] {
+  tidy_job_ = std::async(std::launch::async, [root = cat.root, log = tidy_log_path(path), when = now_stamp(), jobs, run] {
     for (const TidyJob& j : *jobs) {
       std::string to, err, note;
-      if (!apply_tidy(root, j.rel, j.old_title, j.tidy, to, err, note)) run->problems.push_back(j.rel + ": " + err);
-      else {
+      if (!apply_tidy(root, j.rel, j.old_title, j.tidy, to, err, note)) {
+        run->problems.push_back(j.rel + ": " + err);
+      } else {
         ++run->written;
         if (to != j.rel) ++run->renamed;
         if (!note.empty()) run->problems.push_back(j.rel + ": " + note);
+        if (!append_tidy_log(log, {tidy_entry(j, to, when)}, err)) run->problems.push_back(j.rel + ": " + err);
+        TidyRun::Done d{j.rel, to, {}, false};
+        d.file.path = to;
+        d.read = reread(root, d.file);
+        run->files.push_back(std::move(d));
       }
       ++run->done;
     }
   });
+}
+
+void App::undo(const std::vector<size_t>& findings) {
+  if (tidying() || scanning() || writing_moods() || cat.root.empty()) return;
+  namespace fs = std::filesystem;
+  // each track's standing tidy: its copies' lines
+  std::set<std::string> paths;
+  for (size_t fi : findings) {
+    if (fi >= report.findings.size()) continue;
+    const Finding& f = report.findings[fi];
+    if (f.kind != "tidied" || f.track < 0) continue;
+    for (size_t c : cat.tracks[static_cast<size_t>(f.track)].copies) paths.insert(cat.files[c].path);
+  }
+  auto lines = std::make_shared<std::vector<TidyEntry>>();
+  auto run = std::make_shared<TidyRun>();
+  run->undo = true;
+  const std::string playing_path = player.path();
+  for (const TidyEntry& e : standing(tidy_log_)) {
+    if (!paths.count(e.to)) continue;
+    if (!playing_path.empty() && fs::u8path(cat.root) / fs::u8path(e.to) == fs::u8path(playing_path))
+      run->problems.push_back(e.to + ": in the player, so left -- undo it once another track plays");
+    else
+      lines->push_back(e);
+  }
+  stop_measuring();   // as for a tidy
+  run->total = lines->size();
+  tidy_run_ = run;
+  tidy_result_.clear();
+  tidy_problems_.clear();
+  tidy_job_ = std::async(std::launch::async, [root = cat.root, log = tidy_log_path(path), when = now_stamp(), lines, run] {
+    for (const TidyEntry& e : *lines) {
+      TidyEntry back;
+      std::string err, note;
+      if (!undo_tidy(root, e, when, back, err, note)) {
+        run->problems.push_back(e.to + ": " + err);
+      } else {
+        ++run->written;
+        if (back.to != e.to) ++run->renamed;
+        if (!note.empty()) run->problems.push_back(e.to + ": " + note);
+        if (!append_tidy_log(log, {back}, err)) run->problems.push_back(e.to + ": " + err);
+        TidyRun::Done d{e.to, back.to, {}, false};
+        d.file.path = back.to;
+        d.read = reread(root, d.file);
+        run->files.push_back(std::move(d));
+      }
+      ++run->done;
+    }
+  });
+}
+
+void App::take_tidy() {
+  std::shared_ptr<TidyRun> run = std::move(tidy_run_);
+  // the files renamed: the chosen, open and scrolled-to tracks, the play
+  // list and the moods waiting to be written, all by file, follow them
+  std::map<std::string, std::string> moved;
+  for (const TidyRun::Done& d : run->files)
+    if (d.to != d.from) moved[d.from] = d.to;
+  auto through = [&](const std::string& p) {
+    const auto it = moved.find(p);
+    return it == moved.end() ? p : it->second;
+  };
+  auto lead_of = [&](long ti) {
+    return ti >= 0 && ti < static_cast<long>(cat.tracks.size()) ? cat.files[cat.tracks[static_cast<size_t>(ti)].lead].path
+                                                                 : std::string();
+  };
+  const std::string sel = through(lead_of(selected)), open = through(lead_of(mood_edit_)),
+                    scroll = through(lead_of(scroll_to_));
+  for (std::string& q : queue_) q = through(q);
+  for (MoodWrite& w : mood_queue_) {
+    w.lead = through(w.lead);
+    for (std::string& r : w.rels) r = through(r);
+  }
+  std::map<std::string, std::string> pending;
+  for (const auto& [lead, m] : mood_pending_) pending[through(lead)] = m;
+  mood_pending_.swap(pending);
+  // each file written, at its new name, as read again (one not read keeps
+  // its old size and time, so the next rescan reads it)
+  for (TidyRun::Done& d : run->files) {
+    const auto it = std::lower_bound(cat.files.begin(), cat.files.end(), d.from,
+                                     [](const FileRec& r, const std::string& p) { return r.path < p; });
+    if (it == cat.files.end() || it->path != d.from) continue;
+    it->path = d.to;
+    if (d.read) it->size = d.file.size, it->stamp = d.file.stamp, it->mtime = d.file.mtime, it->media = std::move(d.file.media);
+  }
+  std::sort(cat.files.begin(), cat.files.end(), [](const FileRec& a, const FileRec& b) { return a.path < b.path; });
+  fold(cat);
+  std::string err;
+  if (!save(path, cat, err)) error = err;
+  tidy_log_ = read_tidy_log(tidy_log_path(path));
+  loaded();
+  selected = sel.empty() ? -1 : track_of(sel);
+  mood_edit_ = open.empty() ? -1 : track_of(open);
+  scroll_to_ = scroll.empty() ? -1 : track_of(scroll);
+  tidy_result_ = (run->undo ? "put back " : "tidied ") + std::to_string(run->written);
+  tidy_problems_ = run->problems;
+  if (run->automatic) tidy_said_ = run->written ? "tidied " + std::to_string(run->written) : "";
+  measure();   // the tempos still to count, at the files' new names
+}
+
+void App::stop_measuring() {
+  if (!measuring()) return;
+  measure_->stop = true;   // a track half counted is dropped, not marked
+  tempo_job_.wait();
+  take_tempos(true);       // what was counted, saved
+  tempo_job_.get();
+  measure_.reset();
 }
 
 void App::draw_tidy(const Theme& t, float scale) {
@@ -1031,41 +1179,65 @@ void App::draw_tidy(const Theme& t, float scale) {
   }
   const bool can = !rows_.empty() && !scanning();
   std::snprintf(b, sizeof b, "tidy %zu", rows_.size());
-  if (kit::action(t, b, false, 0, true) && can) ImGui::OpenPopup("tidy names");
+  if (kit::action(t, b, false, 0, true) && can) tidy(rows_);
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("%s", !can ? (scanning() ? "Wait for the rescan." : "Nothing to tidy.")
-                                 : "Write each row's new title and artist into its track's files (every copy), and "
-                                   "rename each file that carries the store's name for its old title. Only the "
-                                   "rows shown: the filter narrows them. Each file is written as a copy and checked "
-                                   "-- the audio and every other tag the same -- before it replaces the original. "
-                                   "The library is read again after.");
-  if (!tidy_result_.empty()) {
-    ImGui::SameLine(0, g.gap * 2);
-    mono(t, tidy_result_.c_str(), t.dim);
-    if (!tidy_problems_.empty()) {
-      ImGui::SameLine(0, g.gap);
-      std::snprintf(b, sizeof b, "%zu to look at", tidy_problems_.size());
-      mono(t, b, t.hot);
-      if (ImGui::IsItemHovered()) {
-        std::string all;
-        for (size_t i = 0; i < tidy_problems_.size() && i < 30; ++i) all += tidy_problems_[i] + "\n";
-        ImGui::SetTooltip("%s", all.c_str());
-      }
-    }
+                                 : "crate tidies names itself each time it reads the library; these were left (in "
+                                   "the player then, or a file that could not be written). tidy writes the rows "
+                                   "shown now: the title and artist into every copy, each file renamed to match. "
+                                   "Each is logged, and names tidied can undo it.");
+  draw_tidy_result(t, scale);
+}
+
+void App::draw_undo(const Theme& t, float scale) {
+  const Grid g = grid(scale);
+  char b[96];
+  ImGui::SameLine(0, g.gap * 3);
+  if (tidying()) {
+    std::snprintf(b, sizeof b, "%zu of %zu", tidy_run_->done.load(), tidy_run_->total);
+    mono(t, b, t.dim);
+    return;
   }
-  // are you sure: the tags cannot be put back from here
-  if (ImGui::BeginPopupModal("tidy names", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::Text("Tidy the names of %zu tracks?", rows_.size());
-    ImGui::TextColored(v4(t.dim), "Their title and artist tags are rewritten, and their files renamed to match.");
-    ImGui::TextColored(v4(t.dim), "crate cannot put the old names back.");
+  const bool can = !rows_.empty() && !scanning() && !writing_moods();
+  std::snprintf(b, sizeof b, "undo %zu", rows_.size());
+  if (kit::action(t, b, false, 0, true) && can) ImGui::OpenPopup("undo names");
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", !can ? "Nothing to undo now."
+                                 : "Put the rows shown back as they were -- title, artist and file name -- in every "
+                                   "copy. They are kept as they are from then on: crate will not tidy them again. "
+                                   "Type in filter to undo one.");
+  draw_tidy_result(t, scale);
+  // are you sure: crate will not tidy them again
+  if (ImGui::BeginPopupModal("undo names", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::Text("Put back the names of %zu tracks?", rows_.size());
+    ImGui::TextColored(v4(t.dim), "Their title, artist and file name go back to what they were.");
+    ImGui::TextColored(v4(t.dim), "crate will not tidy them again.");
     ImGui::Dummy(ImVec2(0, g.u));
-    if (kit::action(t, "tidy", true, 0, true)) {
-      tidy(rows_);
+    if (kit::action(t, "undo", true, 0, true)) {
+      undo(rows_);
       ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine(0, g.gap * 2);
     if (kit::action(t, "cancel", false, 0, true)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
+  }
+}
+
+// the last tidy's or undo's outcome, beside either heading's action
+void App::draw_tidy_result(const Theme& t, float scale) {
+  const Grid g = grid(scale);
+  char b[96];
+  if (tidy_result_.empty()) return;
+  ImGui::SameLine(0, g.gap * 2);
+  mono(t, tidy_result_.c_str(), t.dim);
+  if (tidy_problems_.empty()) return;
+  ImGui::SameLine(0, g.gap);
+  std::snprintf(b, sizeof b, "%zu to look at", tidy_problems_.size());
+  mono(t, b, t.hot);
+  if (ImGui::IsItemHovered()) {
+    std::string all;
+    for (size_t i = 0; i < tidy_problems_.size() && i < 30; ++i) all += tidy_problems_[i] + "\n";
+    ImGui::SetTooltip("%s", all.c_str());
   }
 }
 
@@ -1122,6 +1294,8 @@ void App::draw_track(const Theme& t, float scale, float w, float h) {
           if (f.kind == kKinds[k].id) name = kKinds[k].name;
         const size_t colon = line.find(": "), arrow = line.find("  <-  ");
         if (f.kind == "names" && arrow != std::string::npos) row("check", "tidy to " + line.substr(0, arrow), false, t.hot);
+        else if (f.kind == "tidied" && arrow != std::string::npos)
+          row("tidied", "from " + line.substr(arrow + 6), false, t.dim);
         else row("check", name + (colon == std::string::npos ? "" : ": " + line.substr(colon + 2)), false, t.hot);
       }
     gap();
