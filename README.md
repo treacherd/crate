@@ -492,8 +492,15 @@ cmake -S software/crate -B software/crate/build && cmake --build software/crate/
 # Windows, cross-built on the Mac (mingw-w64, as precession's and scenelab's):
 cmake -S software/crate -B software/crate/build-win \
       -DCMAKE_TOOLCHAIN_FILE=../precession/core/cmake/mingw-w64.cmake
-software/crate/tools/make_dist.sh     # both, then dist/crate-windows.zip
+software/crate/tools/make_dist.sh     # both, then dist/crate.app and dist/crate-windows.zip
 ```
+
+On the Mac, `dist/crate.app` is the window to double-click (2026-12-12),
+with crate's icon: it keeps its catalogue beside itself (`dist/crate.json`)
+and finds `tracks_data/` by walking up to the repo, so keep it there and drag
+it to the Dock. It never writes or moves a file under
+`software/tactus/train/` (the library copy tactus trains on), whatever it is
+pointed at.
 
 On Windows `crate.exe` is a windowed program (the user, 2026-12-12: "just
 a normal window"): no console opens with it, and the commands, which still

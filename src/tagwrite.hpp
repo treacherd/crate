@@ -41,6 +41,12 @@ using Fields = std::vector<std::pair<std::string, std::string>>;
 // reader reads it, each field read back as written.
 bool write_fields(const std::string& path, const Fields& fields, std::string& err);
 
+// A file under software/tactus/train/ (the library copy tactus's training
+// reads, and its pilot folder): crate never writes or moves one, whatever it
+// is pointed at. A guard since the Mac's crate.app (2026-12-12) put a drop of
+// that folder -- and the tidy every read does -- a double-click away.
+bool read_only(const std::string& path);
+
 // The fields as TagLib reads them back (its own view, to check a write by a
 // second reader): each of `names` with its value, "" where absent.
 Fields read_fields(const std::string& path, const std::vector<std::string>& names);

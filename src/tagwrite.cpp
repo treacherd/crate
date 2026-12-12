@@ -225,8 +225,15 @@ std::string first_difference(const std::string& a, const std::string& b) {
 
 }  // namespace
 
+bool read_only(const std::string& path) {
+  std::error_code ec;
+  const fs::path p = fs::absolute(fs::u8path(path), ec);
+  return (ec ? fs::u8path(path) : p).generic_u8string().find("/tactus/train/") != std::string::npos;
+}
+
 bool write_fields(const std::string& path, const Fields& fields, std::string& err) {
   const fs::path p = fs::u8path(path);
+  if (read_only(path)) return err = "tactus's training copy (software/tactus/train/) is read only: nothing written", false;
   const std::string ext = lower_ext(p);
   for (const auto& f : fields)
     if (!writable(f.first)) return err = "crate does not write \"" + f.first + "\" (its own fields, title, artist and label only)", false;

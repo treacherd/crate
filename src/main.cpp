@@ -501,7 +501,14 @@ int main(int argc, char** argv) {
   if (a.size() < 2 || a[1] == "window" || (a[1].size() > 5 && a[1].substr(a[1].size() - 5) == ".json")) {
     // the catalogue beside the program unless one is named: a double-click
     // on Windows starts it wherever the shortcut says
-    std::string catalogue = (trekk::exe_path().parent_path() / "crate.json").u8string(), shot, stick;
+    std::filesystem::path home = trekk::exe_path().parent_path();
+#ifdef __APPLE__
+    // crate.app (2026-12-12): beside the .app, never inside the bundle
+    if (home.filename() == "MacOS" && home.parent_path().filename() == "Contents" &&
+        home.parent_path().parent_path().extension() == ".app")
+      home = home.parent_path().parent_path().parent_path();
+#endif
+    std::string catalogue = (home / "crate.json").u8string(), shot, stick;
     int w = 1280, h = 800;
     for (size_t i = a.size() > 1 && a[1] == "window" ? 2 : 1; i < a.size(); ++i) {
       if (a[i] == "--shot" && i + 1 < a.size()) shot = a[++i];

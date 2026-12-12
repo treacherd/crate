@@ -143,7 +143,18 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   the circle so it's actually centred" (its centroid on the disc's
   centre). `--final` writes `icon/crate.ico` (tracked), which
   `src/crate.rc` puts in crate.exe: Explorer, the taskbar, the title bar.
-  `crate.icns` (for a Mac .app to come) needs iconutil outside the sandbox.
+  `crate.icns` needs iconutil outside the sandbox (written 2026-12-12).
+- **crate.app on the Mac: BUILT 2026-12-12** (the user: "convert the others
+  to proper Mac apps"), `tools/make_dist.sh`: the program itself in
+  Contents/MacOS (the Dock shows its icon), sealed ad-hoc; crate.json
+  beside the .app (`dist/`), never in the bundle. With it, a GUARD: nothing
+  under `software/tactus/train/` is written or moved (`read_only()`,
+  `write_fields` and `rename_retrying`; test_intake 8) -- a drop of the
+  library copy was a double-click away, and every read tidies names.
+- **Defender (2026-12-12)**: the user's laptop flagged crate.exe as
+  `Behavior:Win32/DefenseEvasion.A!ml` -- a machine-learning guess at what
+  an unsigned, never-seen program did, not a known virus. crate starts no
+  other program; see TODO.md for what was done about it.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -170,7 +181,8 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   title -- and intake's, out of `_inbox/` into the store. The reorganisation writes only into its NEW folder's
   copies, and never moves or deletes the old. Every tag write goes through `write_fields` (copy, write,
   check the audio, rename) -- never TagLib on an original directly. The library copy under
-  `software/tactus/train/data/tracks/` is READ ONLY in any case: tactus's
+  `software/tactus/train/data/tracks/` is READ ONLY in any case (and
+  guarded in code since 2026-12-12: `read_only()`): tactus's
   training reads it.
 - **A track's identity is the SHA-1 of its stored audio** (MP3 frames,
   FLAC frames, WAV/AIFF sample data), not of the decoded sound: the same

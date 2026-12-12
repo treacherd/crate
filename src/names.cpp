@@ -190,6 +190,10 @@ bool apply_tidy(const std::string& root, const std::string& rel, const std::stri
 }
 
 void rename_retrying(const fs::path& from, const fs::path& to, std::error_code& ec) {
+  if (read_only(from.u8string()) || read_only(to.u8string())) {  // tactus's training copy
+    ec = std::make_error_code(std::errc::read_only_file_system);
+    return;
+  }
   for (int tries = 0;; ++tries) {
     fs::rename(from, to, ec);
     if (!ec) return;

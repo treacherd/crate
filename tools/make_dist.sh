@@ -1,7 +1,8 @@
 #!/bin/bash
 # tools/make_dist.sh -- crate for the Windows laptop, where the library is,
-# built on the Mac (as scenelab's):
+# built on the Mac (as scenelab's), and for the Mac:
 #
+#   dist/crate.app            the Mac's window, crate.json beside it
 #   dist/crate-windows/       crate.exe (mingw-w64, static: no DLLs but
 #                             Windows' own), fonts/, README.txt
 #   dist/crate-windows.zip    the same, to copy over
@@ -14,6 +15,40 @@ dist="$here/dist"
 
 cmake --build "$here/build" -j8 >/dev/null
 cmake --build "$here/build-win" -j8 >/dev/null
+
+# ── the Mac: crate.app ─────────────────────────────────────────────────
+# A window alone, as on Windows (2026-12-12, the user: "they also are
+# supposed to be designed as contained windows on mac and Windows"). The
+# program itself is Contents/MacOS/crate, so the Dock shows the .app's
+# icon for it. It keeps crate.json BESIDE the .app
+# (dist/crate.json, src/main.cpp), and finds tracks_data/ by walking up to
+# the repo it sits in: keep it inside one, and drag it to the Dock from here.
+# It never writes into tactus's training copy (read_only(), src/tagwrite.*).
+mac="$dist/crate.app/Contents"
+rm -rf "$dist/crate.app"
+mkdir -p "$mac/MacOS" "$mac/Resources"
+cp "$here/build/crate" "$mac/MacOS/crate"
+cp "$here/icon/crate.icns" "$mac/Resources/"
+cat > "$mac/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>crate</string>
+  <key>CFBundleIdentifier</key><string>com.trekk.crate</string>
+  <key>CFBundleExecutable</key><string>crate</string>
+  <key>CFBundleIconFile</key><string>crate</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>0.1</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+# sealed as a bundle (ad-hoc, as the linker signs the program alone):
+# otherwise its signature asks for resources the bundle does not seal
+codesign --force --sign - "$dist/crate.app" 2>/dev/null
+lsreg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+[ -x "$lsreg" ] && "$lsreg" -f "$dist/crate.app" 2>/dev/null || true
 
 win="$dist/crate-windows"
 rm -rf "$win" "$dist/crate-windows.zip"
@@ -68,4 +103,4 @@ printf '%s\r\n' \
   "(Its commands -- crate scan, tidy, intake, stick ... -- are run on the Mac; on Windows they" \
   "still run, but their text goes nowhere.)" > "$win/README.txt"
 (cd "$dist" && zip -qr crate-windows.zip crate-windows)
-echo "built: $dist/crate-windows.zip ($(du -h "$dist/crate-windows.zip" | cut -f1))"
+echo "built: $dist/crate.app, $dist/crate-windows.zip ($(du -h "$dist/crate-windows.zip" | cut -f1))"

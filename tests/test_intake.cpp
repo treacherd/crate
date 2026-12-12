@@ -14,6 +14,8 @@
 //      a file found where one would go is left in the inbox
 //   7. a month as typed: 2026-12, 26-12, 2612, 202612
 #include "intake.hpp"
+#include "names.hpp"
+#include "tagwrite.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -184,6 +186,26 @@ int main() {
   expect(crate::typed_month("2026-13").empty() && crate::typed_month("12").empty() && crate::typed_month("").empty() &&
              crate::typed_month("1999-01").empty() && crate::typed_month("2026-").empty(),
          "7: not a month: refused");
+
+  // 8: tactus's training copy is never written or moved, whatever crate is
+  // pointed at (the Mac's crate.app, 2026-12-12)
+  {
+    const fs::path ro = root / "software" / "tactus" / "train" / "data" / "tracks";
+    fs::create_directories(ro);
+    put(ro / "Ro.mp3", {{"TPE1", text(0, "Echo")}, {"TIT2", text(0, "Ro (Original Mix)")}}, 41);
+    const auto size = fs::file_size(ro / "Ro.mp3");
+    std::string err;
+    expect(crate::read_only((ro / "Ro.mp3").u8string()) && !crate::read_only((root / "Ro.mp3").u8string()),
+           "8: the training copy is read only, elsewhere not");
+    expect(!crate::write_fields((ro / "Ro.mp3").u8string(), {{"TREKK_MOOD", "ii"}}, err) &&
+               err.find("read only") != std::string::npos,
+           "8: no tag written there");
+    std::error_code ec;
+    crate::rename_retrying(ro / "Ro.mp3", ro / "Ro2.mp3", ec);
+    expect(ec && fs::exists(ro / "Ro.mp3") && !fs::exists(ro / "Ro2.mp3") && fs::file_size(ro / "Ro.mp3") == size &&
+               !fs::exists(ro / "Ro.mp3.crate-tmp"),
+           "8: nor moved, nor touched");
+  }
 
   fs::remove_all(root);
   fs::remove(lf);
