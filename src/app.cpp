@@ -115,6 +115,10 @@ bool App::open(const std::string& catalogue) {
     const std::string found = find_labels(catalogue, trekk::exe_path().u8string());
     if (!found.empty()) use_labels(found, false);
   }
+  if (finds.path.empty()) {
+    const std::string found = find_finds(catalogue, trekk::exe_path().u8string());
+    if (!found.empty()) use_finds(found, false);
+  }
   loaded();
   find_sticks();
   return true;
@@ -138,6 +142,29 @@ bool App::use_labels(const std::string& file, bool keep) {
   return true;
 }
 
+bool App::use_finds(const std::string& file, bool keep) {
+  Finds f;
+  if (!load_finds(file, f, finds_error)) return false;
+  finds_error.clear();
+  finds = std::move(f);
+  if (keep && !path.empty()) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path beside = fs::u8path(path).parent_path() / "months.json";
+    if (!fs::equivalent(fs::u8path(file), beside, ec)) {
+      fs::copy_file(fs::u8path(file), beside, fs::copy_options::overwrite_existing, ec);
+      if (!ec) finds.path = beside.u8string();
+    }
+  }
+  loaded();
+  return true;
+}
+
+const Find& App::find_of(size_t track) const {
+  static const Find kNone;
+  return track < finds_.size() ? finds_[track] : kNone;
+}
+
 std::string App::label_of(size_t track, const LabelFound** found) const {
   if (found) *found = nullptr;
   const Tags& g = cat.tags(cat.tracks[track]);
@@ -153,6 +180,7 @@ void App::loaded() {
   for (size_t i = 0; i < cat.tracks.size(); ++i)
     if (const LabelFound* f = labels.of(cat.tags(cat.tracks[i])))
       label_found_[i] = static_cast<long>(f - labels.found.data());
+  finds_ = finds.path.empty() ? std::vector<Find>(cat.tracks.size()) : finds.match(cat, &labels);
   report = check(cat, &labels, &tidy_log_);
   ++version_;
   rows_key_.clear();
@@ -388,7 +416,7 @@ void App::make_rows(int col, bool asc) {
       case 1: return norm(g.title);
       case 2: return norm(label_of(i));
       case 4: return g.key;
-      case 6: return tr.month;
+      case 6: return tr.month.empty() ? find_of(i).month : tr.month;  // a track found, not yet filed, by that month
       default: return "";
     }
   };
@@ -704,7 +732,7 @@ void App::draw_library(const Theme& t, float scale) {
       fixed("bpm", "000.00", down);
       fixed("key", "Abmin");
       fixed("mood", "iii");
-      fixed("month", "0000-00", down);
+      fixed("month", "0000-00?", down);
       fixed("length", "00:00");
       // in TRACK at the right, so hidden at first, for the names' room
       fixed("kbps", "000", down | ImGuiTableColumnFlags_DefaultHide);
@@ -768,7 +796,13 @@ void App::draw_library(const Theme& t, float scale) {
           ImGui::TableSetColumnIndex(5);
           draw_mood_cell(t, rt, i);
           ImGui::TableSetColumnIndex(6);
-          mono(rt, tr.month.c_str(), rt.dim);
+          if (const Find& fd = find_of(i); tr.month.empty() && !fd.month.empty()) {
+            // not filed: the month it was found, worked out and not written (accent2, DESIGN.md 3)
+            mono(rt, (fd.month + (fd.sure == "sure" ? "" : "?")).c_str(), on ? rt.text : rt.accent2);  // blue on orange reads poorly
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", find_tip(finds, fd).c_str());
+          } else {
+            mono(rt, tr.month.c_str(), rt.dim);
+          }
           ImGui::TableSetColumnIndex(7);
           mono(rt, mmss(m.seconds).c_str(), rt.dim);
           ImGui::TableSetColumnIndex(8);
@@ -1306,6 +1340,15 @@ void App::draw_track(const Theme& t, float scale, float w, float h) {
     std::string months;
     for (const std::string& mo : tr.months) months += (months.empty() ? "" : "  ") + mo;
     row("month", months, true);
+    if (const Find& fd = find_of(static_cast<size_t>(selected)); !fd.month.empty()) {
+      const std::string how = fd.how == "track"     ? "the track"
+                              : fd.how == "version" ? "another version"
+                              : fd.how == "release" ? "its release"
+                              : fd.how == "sibling" ? "a track on its release"
+                                                    : "the title alone -- likely";
+      row("found", fd.month + "   " + how, false, t.accent2);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", find_tip(finds, fd).c_str());
+    }
     row("shelf", tr.shelf);
     gap();
     // for mixing

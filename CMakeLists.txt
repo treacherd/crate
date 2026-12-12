@@ -27,6 +27,7 @@ add_library(crate_core STATIC
   src/sha1.cpp
   src/json.cpp
   src/labels.cpp
+  src/finds.cpp
   src/text.cpp
   src/tags.cpp
   src/media.cpp
@@ -143,7 +144,7 @@ if(WIN32)
 endif()
 
 enable_testing()
-foreach(t test_media test_catalogue test_labels test_tagwrite test_stick test_names)
+foreach(t test_media test_catalogue test_labels test_finds test_tagwrite test_stick test_names)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE crate_core)
   add_test(NAME ${t} COMMAND ${t})

@@ -31,6 +31,7 @@ crate check CATALOGUE [--report FILE]
 crate show FILE
 crate trywrite ROOT|FILE
 crate tag FILE TREKK_NAME=VALUE...
+crate found CATALOGUE [--store FILE] [--all]
 crate stick STICK [--catalogue FILE] [--profile NAME|FILE] [--sync add|match|fresh] [--go]
 ```
 
@@ -112,6 +113,47 @@ It finds `labels.json` beside the catalogue, else `tracks_data/labels.json`
 above the catalogue or the program (the repo's own, run from inside it);
 or drop one on the window, which keeps a copy beside the catalogue. Shown,
 never written (yet: TagLib can now, once a label is to be written).
+
+### The month found
+
+A track is filed under the month it was **found**, not bought ("discovered
+is the criterion", the user, 2026-09-14). The digging is in the SoundCloud
+month playlists (`YY/MM`; the pad files X and Y there), which
+`soundcloud_dev/fetch_months.sh` fetches and `tracks_data/months.py` keeps
+in one store, `tracks_data/months/tracks.json`. crate matches each track to
+its records and takes the earliest month they name. Its tags are tidied
+first, as "Tidying names" tidies them, and a track meets a record:
+
+| how | what meets | sure |
+|---|---|---|
+| the track | the title (less "(Extended Mix)" and the like) inside the record's title, and the artist there -- or the Bandcamp page that sold the file ("Visit https://X.bandcamp.com", in every Bandcamp download) is the record's buy link, or the album is in its title | sure |
+| another version | the title before any bracket, and the artist or the seller | sure |
+| its release | the album in the record's title, or the record's Bandcamp link is the album's page (an EP previewed in one upload), with the artist or the seller; never an album named only after its artist | sure |
+| a track on its release | another track of the same album, in the same folder, was met one of the ways above | sure |
+| the title alone | two words or more, nothing else | *likely* |
+
+On the library copy, of the 309 tracks filed 2024-05 on (the store starts
+then): 247 found in the month they are filed under, 8 in another, 54 not
+found. Seven of the eight are the right track or release a month either
+side, or found a year or more before it was bought (a SoundCloud month is
+when it was found, by the user's rule); the eighth is a title alone
+(*likely*, "Late Night"). Of the 54, the twenty or so looked for by hand are
+in no playlist: found elsewhere (Bandcamp, a store, Radar). Of the 40 tracks of 26-05 and 26-06 moved into an `_inbox/`,
+37 found, every one in its folder's month.
+
+The month column shows a track's filed month, `dim`; a track with none --
+a download in `_inbox/` -- shows the month found in `accent2` (worked out,
+not written), `?` after a *likely* one, and sorts by it. TRACK adds a
+`found` row for every track found; the records it rests on, on hover.
+`crate found CATALOGUE` lists the tracks with no month and what was found
+(`--all`: every track, its filed month beside), and how many agree.
+
+It finds the store as `months.json` beside the catalogue, else
+`tracks_data/months/tracks.json` above the catalogue or the program (the
+repo's own, run from inside it); or drop `tracks.json` on the window, which
+keeps a copy beside the catalogue as `months.json` -- drop it again after a
+fetch. **Shown, never written**: TREKK_MONTH is intake's to write, on the
+user's go.
 
 ### Writing tags
 

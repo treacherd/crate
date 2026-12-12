@@ -18,6 +18,7 @@
 
 #include "catalogue.hpp"
 #include "checks.hpp"
+#include "finds.hpp"
 #include "labels.hpp"
 #include "names.hpp"
 #include "tidylog.hpp"
@@ -65,6 +66,7 @@ void usage() {
                "       crate trywrite ROOT|FILE\n"
                "       crate tag FILE TREKK_NAME=VALUE...\n"
                "       crate tidy CATALOGUE [--go]\n"
+               "       crate found CATALOGUE [--store FILE] [--all]\n"
                "       crate stick STICK [--catalogue FILE] [--profile NAME|FILE] [--sync add|match|fresh] [--go]\n"
 #ifdef CRATE_WINDOW
                "       crate [window] [CATALOGUE] [--stick DRIVE] [--shot DIR] [--size WxH]\n"
@@ -96,6 +98,10 @@ void usage() {
                "CHECKS lists them; --go writes them into every copy, renaming each file that carries\n"
                "the store's name for its old title, and logs each change beside the catalogue\n"
                "(CATALOGUE.tidied.jsonl; the window's undo reads it). Rescan after.\n"
+               "found: the month each track was FOUND, from the SoundCloud month playlists\n"
+               "(tracks_data/months/tracks.json, or --store): the tracks with no month (--all: every\n"
+               "track, with the month it is filed under beside it), how each was matched, and how\n"
+               "many agree. Nothing is written.\n"
                "stick: the library's tracks onto a CDJ stick (a drive or folder) by a profile\n"
                "(tracks_data/sticks/NAME.toml; built in: everything -- shelf/year/month/mood/\n"
                "Artist - Title). Prints the plan; --go builds it. add writes what is new or changed,\n"
@@ -360,6 +366,66 @@ int stick(const std::vector<std::string>& a) {
   return problems.empty() ? 0 : 1;
 }
 
+// crate found: the month each track was found (finds.hpp); nothing written
+int found(const std::vector<std::string>& a, const std::string& program) {
+  std::string store;
+  bool all = false;
+  for (size_t i = 3; i < a.size(); ++i) {
+    if (a[i] == "--store" && i + 1 < a.size()) store = a[++i];
+    else if (a[i] == "--all") all = true;
+    else {
+      usage();
+      return 2;
+    }
+  }
+  crate::Catalogue c;
+  std::string err;
+  if (!crate::load(a[2], c, err)) {
+    std::fprintf(stderr, "crate: %s\n", err.c_str());
+    return 1;
+  }
+  if (store.empty()) store = crate::find_finds(a[2], program);
+  if (store.empty()) {
+    std::fprintf(stderr, "crate: no month store found (tracks_data/months/tracks.json): --store FILE\n");
+    return 1;
+  }
+  crate::Finds finds;
+  if (!crate::load_finds(store, finds, err)) {
+    std::fprintf(stderr, "crate: %s\n", err.c_str());
+    return 1;
+  }
+  crate::Labels labels;
+  const std::string lf = crate::find_labels(a[2], program);
+  if (!lf.empty() && !crate::load_labels(lf, labels, err)) std::fprintf(stderr, "crate: labels: %s\n", err.c_str());
+  const std::vector<crate::Find> f = finds.match(c, &labels);
+  std::string oldest = "9999";
+  for (const crate::FindRecord& r : finds.records) oldest = std::min(oldest, r.months.front());
+  size_t sure = 0, likely = 0, none = 0, agree = 0, differ = 0, unmet = 0;
+  for (size_t t = 0; t < c.tracks.size(); ++t) {
+    const crate::Track& tr = c.tracks[t];
+    const crate::Tags& g = c.tags(tr);
+    const crate::Find& x = f[t];
+    (x.month.empty() ? none : x.sure == "sure" ? sure : likely)++;
+    if (!tr.month.empty()) {
+      if (tr.month < oldest) {
+      } else if (x.month.empty()) ++unmet;
+      else if (x.month == tr.month) ++agree;
+      else ++differ;
+    }
+    if (!all && !tr.month.empty()) continue;
+    std::printf("%-7s  %-7s %-7s  %s - %s", x.month.empty() ? "-" : x.month.c_str(), x.month.empty() ? "" : x.how.c_str(),
+                tr.month.empty() ? "" : tr.month.c_str(), g.artist.c_str(), g.title.c_str());
+    if (!x.records.empty()) std::printf("  <- %s", finds.records[x.records.front()].title.c_str());
+    std::printf("\n");
+  }
+  std::fprintf(stderr, "crate: %zu tracks: found %zu sure, %zu likely, %zu not found (store %s, %s to %s)\n",
+               c.tracks.size(), sure, likely, none, store.c_str(), oldest.c_str(), finds.newest.c_str());
+  if (agree + differ + unmet)
+    std::fprintf(stderr, "crate: of the tracks filed %s on: %zu found in the month they are filed under, %zu in another, %zu not found\n",
+                 oldest.c_str(), agree, differ, unmet);
+  return 0;
+}
+
 int main(int argc, char** argv) {
   const std::vector<std::string> a = utf8_args(argc, argv);
 #ifdef CRATE_WINDOW
@@ -393,6 +459,7 @@ int main(int argc, char** argv) {
   if (cmd == "tag") return tag(a);
   if (cmd == "stick") return stick(a);
   if (cmd == "tidy") return tidy(a, a[0]);
+  if (cmd == "found") return found(a, a[0]);
   std::string catalogue = "crate.json", report;
   bool again = false;
   int threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));

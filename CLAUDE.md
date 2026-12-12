@@ -108,6 +108,17 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   so the playing file is never held open (Windows would refuse the write).
   `tests/test_mood.cpp` drives the window with ImGui's own key and mouse
   events. Unused on the laptop yet (TODO.md).
+- **The month found: SHOWN 2026-12-12** (the user's "Yes" to intake step
+  2, the matching alone, nothing written; route 1 for this batch, moods
+  typed in crate as the tracks play): `src/finds.*` reads the SoundCloud
+  month playlists' store (`tracks_data/months/tracks.json`, months.py's) and
+  matches each track -- the track, another version, its release, a track on
+  its release (sure), the title alone (likely) -- to the earliest month it
+  was found in. README "The month found". A track with no month shows it in
+  `accent2`; TRACK a `found` row; `crate found`. On the library copy 247 of
+  309 agree with their folder, 8 differ (7 the right track a month either
+  side or bought long after), 54 not in the playlists. Never written:
+  TREKK_MONTH waits on intake's step 3, the user's go.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each

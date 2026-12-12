@@ -70,6 +70,7 @@ int run_window(const std::string& catalogue, const std::string& stick) {
       crate::Labels probe;
       std::string err;
       if (crate::load_labels(paths[0], probe, err)) g_app->use_labels(paths[0], true);  // labels.py's labels
+      else if (crate::is_finds_store(paths[0])) g_app->use_finds(paths[0], true);       // months.py's store
       else if (g_app->open(paths[0])) g_app->measure();                                // another catalogue
     }
   });
