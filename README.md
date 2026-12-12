@@ -32,15 +32,17 @@ crate show FILE
 crate trywrite ROOT|FILE
 crate tag FILE TREKK_NAME=VALUE...
 crate found CATALOGUE [--store FILE] [--all]
+crate intake CATALOGUE [--go]
 crate stick STICK [--catalogue FILE] [--profile NAME|FILE] [--sync add|match|fresh] [--go]
 ```
 
 With no command, or `crate window [CATALOGUE]`, it opens a **window** over the
 catalogue (`crate.json` beside the program unless one is named): drop the
 library's folder on it to read it. LIBRARY shows the tracks by a view -- all,
-by mood, by month, by shelf -- sorted by any column and narrowed by the
+by mood, by month, by shelf, the inbox -- sorted by any column and narrowed by the
 filter, the chosen track's tags, copies and findings in a column at its
-right; a click on a track's mood types one ("Typing a mood" below). CHECKS
+right; a click on a track's mood types one ("Typing a mood" below), on its
+month the same ("The inbox"), and the inbox view files new tracks. CHECKS
 shows the report's findings by kind. STICK builds the CDJ stick ("The stick"
 below; `--stick DRIVE` opens on it). `--shot DIR` draws it into PNGs instead,
 every theme (how it is seen from a session with no screen). It opens in
@@ -152,15 +154,17 @@ It finds the store as `months.json` beside the catalogue, else
 `tracks_data/months/tracks.json` above the catalogue or the program (the
 repo's own, run from inside it); or drop `tracks.json` on the window, which
 keeps a copy beside the catalogue as `months.json` -- drop it again after a
-fetch. **Shown, never written**: TREKK_MONTH is intake's to write, on the
-user's go.
+fetch. Written only as a track is filed from the inbox ("The inbox" below):
+a sure month into TREKK_MONTH; a *likely* one is offered as the month to
+type, never written by itself.
 
 ### Writing tags
 
 crate reads tags with its own reader, and WRITES them with TagLib
 (`third_party/`, vendored 2026-12-06, the user's go): `src/tagwrite.*`. Its
 own fields are **TREKK_MOOD** (i-v), **TREKK_MONTH** (YYYY-MM, the month a
-track was bought) and **TREKK_SHELF** ("A", the main body; "B", the older minimal set -- "A - House"
+track was found -- the user's rule; the store's first tracks took their
+folder's month) and **TREKK_SHELF** ("A", the main body; "B", the older minimal set -- "A - House"
 and "B - Minimal" until 2026-12-06, renamed by `tracks_data/rename_shelves.py`): in an
 MP3, WAV or AIFF an ID3v2 user text frame (TXXX) of that name, in a FLAC a
 Vorbis comment. crate reads them back: month and shelf from the fields
@@ -197,7 +201,10 @@ Since 2026-12-06 the written copy is also checked against the original by
 crate's own reader -- every other tag the same, each field read back as
 written -- before it replaces it. And two standard fields can be written,
 for tidying names (below): the **title** (TIT2, TITLE) and the **artist**
-(TPE1, ARTIST). No other field is.
+(TPE1, ARTIST). Since 2026-12-12 a third, for the inbox: the **label**
+(TPUB, LABEL) -- the user: "Label tag writing is fine but only if we have
+reliable enough label assignment", so only one `labels.py` is sure of, and
+only into a file with none. No other field is.
 
 ### Tidying names
 
@@ -332,6 +339,60 @@ or "&"); an album artist of three names or more, "VA" or "Various", is
 `<>:"/\|?*`, no leading dot, no trailing dot or space, no zero-width
 characters) and kept short enough for its 260-character paths. New
 purchases go into `_inbox/` first.
+
+### The inbox
+
+New purchases land in `tracks/_inbox/`, in any folders (the user: "I will
+always have to buy both BC and BP tracks"); a Bandcamp zip is unpacked
+there first. LIBRARY's **inbox** view shows them, grouped:
+
+| group | what it is | what to do |
+|---|---|---|
+| ready | a month, and a name to file it by | **file** |
+| month to type | in no month playlist, or found by its title alone (*likely*) | type its month |
+| tags to fix | no artist or title tag | tag it, rescan |
+| filed already | its audio is in the store already: a second download | delete it by hand |
+
+**Typing a month** (2026-12-12, the user: "type the month like a mood"): a
+click on a track's month opens it like a mood cell, with what it has --
+or the month found, *likely* too -- selected, so Enter takes it. Typed as
+`2026-12`, `26-12` or `2612`; Enter writes it as TREKK_MONTH into every copy
+(the same queue as moods, `write N` in the bar) and the next track down
+with no month, nor one found for sure, opens. Anything not a month (2613)
+stays open, `hot`. Any track's month can be typed, filed or not.
+
+What filing does to each ready track, as TRACK shows it before (`to`,
+`writes`, both `accent2`: made by crate, not yet written):
+
+1. **writes** TREKK_MONTH (the month found, where it carries none),
+   TREKK_SHELF A (where it carries none), and the label tag only where the
+   file has none and `tracks_data/labels.py` is *sure* of it, not a
+   self-release -- a *likely* label is shown, never written. A Beatport
+   file carries its own (TPUB). Every write by `write_fields`.
+2. **moves** it into the store by the store's rule ("The store"), into the
+   artist's and album's folders where the store has them (case aside),
+   named by its title tidied ("Tidying names" -- the tags are tidied by the
+   read that follows, logged and undoable as always); a name taken gets
+   ` (2)`; a file found where it would go is left in the inbox, said.
+3. a folder in `_inbox/` the moves empty is taken away; nothing else is
+   deleted -- a second download, a cover, a zip stay. Then the library is
+   read again.
+
+The **file N** button under the view does it, `file k of n` in the bar;
+`N to unzip` lists the zips. `crate intake CATALOGUE` prints the same plan
+-- each track's group, from, to, month and whence, label or why none, what
+it writes -- and `--go` files the ready ones and reads the library again.
+
+On a scratch copy of 12 library-copy files (2 in the store, 10 in an
+`_inbox/` of Bandcamp and Beatport files, one a second download of a filed
+track) and a zip: 8 ready,
+1 month to type (La Poêle, in no playlist), 1 filed already; filed 8 with
+no problem, into the store's own `Otawanta/Everybody Moved/` and
+`Eva Lansberg/DAY EP/`; the label written for the 5 `labels.py` is sure of,
+not for Positiver's *likely* one; ffprobe reads the month, shelf and
+publisher back, and the audio decodes the same (MD5) as the original.
+`tests/test_intake.cpp` and `tests/test_mood.cpp` (7: a month typed, an
+inbox track typed and filed through the window).
 
 Getting there is a one-off, so it is a script and not part of crate:
 `tracks_data/reorganise.py SOURCE DEST [--go]`, ONE file that needs only

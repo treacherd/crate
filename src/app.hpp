@@ -50,6 +50,7 @@
 #include "catalogue.hpp"
 #include "checks.hpp"
 #include "finds.hpp"
+#include "intake.hpp"
 #include "labels.hpp"
 #include "names.hpp"
 #include "player.hpp"
@@ -127,13 +128,27 @@ class App {
   // LIBRARY: the mood cell of `track` opened to type into (-1 closes it)
   void edit_mood(long track);
   long editing_mood() const { return mood_edit_; }
-  // moods typed and not yet written into their files
+  // LIBRARY: the month cell of `track` opened to type into (-1 closes it),
+  // as a mood is (2026-12-12, the user: "type the month like a mood")
+  void edit_month(long track);
+  long editing_month() const { return month_edit_; }
+  const std::map<long, std::pair<float, float>>& month_cells() const { return month_cells_; }
+  // moods and months typed and not yet written into their files
   bool writing_moods() const { return mood_job_.valid() || !mood_queue_.empty(); }
-  // the moods that could not be written ("file: why")
+  // the moods and months that could not be written ("file: why")
   const std::vector<std::string>& mood_problems() const { return mood_problems_; }
   // where each mood cell was last drawn, its centre on the screen (for a
   // test to click; rows off screen are not there)
   const std::map<long, std::pair<float, float>>& mood_cells() const { return mood_cells_; }
+
+  // LIBRARY's inbox view (intake.hpp): the tracks in _inbox/, what each
+  // waits on or where it goes; file_inbox() files the ready ones, in the
+  // background, then reads the library again
+  const IntakePlan& intake() const { return intake_; }
+  void file_inbox();
+  bool filing() const { return file_job_.valid(); }
+  const std::string& file_result() const { return file_result_; }
+  const std::vector<std::string>& file_problems() const { return file_problems_; }
 
   // the rows of the table as last drawn: tracks (LIBRARY) or findings (CHECKS)
   const std::vector<size_t>& rows() const { return rows_; }
@@ -258,11 +273,12 @@ class App {
   int mood_frames_ = 0;     // since it opened: focus lands on the first
   bool mood_bad_ = false;   // Enter on something not i-v
   struct MoodWrite {
-    std::string lead, mood;           // the track, by its lead file
+    std::string lead, mood;           // the track, by its lead file; the value typed
     std::vector<std::string> rels;    // its copies
+    std::string field = "TREKK_MOOD"; // or TREKK_MONTH
   };
   struct MoodDone {
-    std::string lead, mood;
+    std::string lead, mood, field;
     std::vector<FileRec> files;       // each copy written, read again
     std::vector<std::string> problems;
   };
@@ -274,6 +290,26 @@ class App {
   void draw_mood_cell(const Theme& t, const Theme& rt, size_t track);
   void commit_mood(size_t track, const std::string& mood);
   void take_mood(MoodDone d);
+  // the month typed into a cell: its own cell, the same queue
+  long month_edit_ = -1;
+  char month_buf_[16] = {};
+  int month_frames_ = 0;
+  bool month_bad_ = false;
+  std::map<std::string, std::string> month_pending_;   // lead -> the month being written
+  std::map<long, std::pair<float, float>> month_cells_;
+  void draw_month_cell(const Theme& t, const Theme& rt, size_t track);
+  void commit_month(size_t track, const std::string& month);
+  void queue_write(size_t track, const std::string& field, const std::string& value);
+  // the inbox: its plan, each track's status ("" not in it), the filing
+  IntakePlan intake_;
+  std::vector<std::string> intake_status_;
+  std::future<std::vector<IntakeDone>> file_job_;
+  std::shared_ptr<std::atomic<size_t>> file_done_;
+  std::string file_result_;
+  std::vector<std::string> file_problems_;
+  bool rescan_wanted_ = false;   // filed while a typed value waited: read once it is written
+  void take_filed(std::vector<IntakeDone> done);
+  void draw_file_inbox(const Theme& t, float scale);
 
   // the player's
   void draw_player(const Theme& t, float scale, float h);

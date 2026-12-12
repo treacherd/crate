@@ -28,8 +28,10 @@ namespace crate {
 // (FLAC: Vorbis names are case-blind, and the reader lowercases them).
 // And two standard fields, by their names in Tags (2026-12-06, names.hpp:
 // the user's go to tidy names): "title" (TIT2, TITLE) and "artist" (TPE1,
-// ARTIST). An ID3v1 tag at the end keeps its own old copy: every reader,
-// crate's too, takes the ID3v2 one first. No other field is written.
+// ARTIST); and (2026-12-12, intake) "label" (TPUB, LABEL), the user's word:
+// "only if we have reliable enough label assignment". An ID3v1 tag at the
+// end keeps its own old copy: every reader, crate's too, takes the ID3v2 one
+// first. No other field is written.
 using Fields = std::vector<std::pair<std::string, std::string>>;
 
 // Sets each of `fields` in the file at `path` (UTF-8); an empty value removes

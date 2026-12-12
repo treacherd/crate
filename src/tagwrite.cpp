@@ -49,13 +49,16 @@ TagLib::ID3v2::Version keep_version(const TagLib::ID3v2::Tag* t, bool had) {
 }
 
 // the standard fields crate writes (2026-12-06, the user's go: names.hpp),
-// by their names in Tags: the ID3v2 frame and the Vorbis comment
+// by their names in Tags: the ID3v2 frame and the Vorbis comment. The label
+// (2026-12-12, the user: "Label tag writing is fine but only if we have
+// reliable enough label assignment" -- intake writes only a label
+// labels.py is sure of, and only into a file whose label tag is empty)
 struct Standard {
   const char* name;
   const char* frame;
   const char* vorbis;
 };
-const Standard kStandard[] = {{"title", "TIT2", "TITLE"}, {"artist", "TPE1", "ARTIST"}};
+const Standard kStandard[] = {{"title", "TIT2", "TITLE"}, {"artist", "TPE1", "ARTIST"}, {"label", "TPUB", "LABEL"}};
 
 const Standard* standard(const std::string& name) {
   for (const Standard& s : kStandard)
@@ -226,7 +229,7 @@ bool write_fields(const std::string& path, const Fields& fields, std::string& er
   const fs::path p = fs::u8path(path);
   const std::string ext = lower_ext(p);
   for (const auto& f : fields)
-    if (!writable(f.first)) return err = "crate does not write \"" + f.first + "\" (its own fields, title and artist only)", false;
+    if (!writable(f.first)) return err = "crate does not write \"" + f.first + "\" (its own fields, title, artist and label only)", false;
   Media before;
   if (!read_media(path, before)) return err = "cannot read it: " + before.error, false;
   if (before.audio.empty()) return err = "its audio could not be found, so a write could not be checked", false;

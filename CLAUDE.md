@@ -117,8 +117,21 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   was found in. README "The month found". A track with no month shows it in
   `accent2`; TRACK a `found` row; `crate found`. On the library copy 247 of
   309 agree with their folder, 8 differ (7 the right track a month either
-  side or bought long after), 54 not in the playlists. Never written:
-  TREKK_MONTH waits on intake's step 3, the user's go.
+  side or bought long after), 54 not in the playlists. Written only by
+  intake, below.
+- **Intake: BUILT 2026-12-12** (the user: "yes build them, type the month
+  like a mood"; "I will always have to buy both BC and BP tracks. Label tag
+  writing is fine but only if we have reliable enough label assignment"):
+  `src/intake.*`, LIBRARY's **inbox** view and its **file** button, `crate
+  intake [--go]`, README "The inbox". A track in `_inbox/` with a month
+  (its TREKK_MONTH, or found for sure) is filed: TREKK_MONTH, TREKK_SHELF A
+  and a label labels.py is SURE of (only where the label tag is empty)
+  written, then moved into the store by the store's rule, named by its
+  title tidied. No month: typed in its month cell, as a mood is (same write
+  queue). A second download, a zip, a track with no tags wait, said.
+  Rehearsed on a scratch copy of library-copy files (8 filed, the audio the
+  same); `tests/test_intake.cpp`, `tests/test_mood.cpp` 7. Unrun on the
+  laptop: the user's first batch of new purchases is the test (TODO.md).
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each
@@ -132,12 +145,17 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
 - **Nothing writes to one of the user's audio files, or moves one, until
   the user says go** for that step (docs/plan.md); TagLib is agreed
   (2026-12-06). What crate may write is `tagwrite.cpp`'s `writable()`: its
-  own TREKK_ fields, and the title and artist (2026-12-06, for tidying
-  names) -- widen it only on the user's word. A mood typed in LIBRARY is
+  own TREKK_ fields, the title and artist (2026-12-06, for tidying
+  names), and the label (2026-12-12, for intake: only a label labels.py is
+  SURE of, not a self-release, into a file with none -- never a likely one)
+  -- widen it only on the user's word. A month typed is written on Enter
+  alone, as a mood. Intake moves only files in `_inbox/` that are ready
+  (a month, a name), never over a file, and deletes nothing but a folder
+  in `_inbox/` its moves left empty (the user's go, 2026-12-12). A mood typed in LIBRARY is
   written on Enter alone (the user's go, 2026-12-06), never on a click off. Names are tidied on every
   read (the user's go, 2026-12-06), each change logged, never a track kept as it is (TREKK_NAME=kept).
-  A rename is tidy's (and its undo's) alone, and only of a file carrying the store's name for its old
-  title. The reorganisation writes only into its NEW folder's
+  A rename is tidy's (and its undo's), only of a file carrying the store's name for its old
+  title -- and intake's, out of `_inbox/` into the store. The reorganisation writes only into its NEW folder's
   copies, and never moves or deletes the old. Every tag write goes through `write_fields` (copy, write,
   check the audio, rename) -- never TagLib on an original directly. The library copy under
   `software/tactus/train/data/tracks/` is READ ONLY in any case: tactus's

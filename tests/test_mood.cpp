@@ -10,6 +10,9 @@
 //   4. Esc closes it; so does a click elsewhere; nothing written
 //   5. the same mood again: nothing to write, and on it moves
 //   6. a click on a cell opens it; a click on another moves there
+//   7. a month typed, as a mood is (2026-12-12, "type the month like a
+//      mood"): 2612 is 2026-12, 2613 refused; then a new track in _inbox/,
+//      its month typed in the inbox view, filed into the store
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -34,13 +37,14 @@ void check(bool ok, const std::string& what) {
   if (!ok) ++failures;
 }
 
-std::string mood_in(const fs::path& p) {
+std::string field_in(const fs::path& p, const std::string& name) {
   crate::Media m;
   crate::read_media(p.u8string(), m);
   for (const auto& [k, v] : m.tags.extra)
-    if (k == "TXXX:TREKK_MOOD") return v;
+    if (k == "TXXX:" + name) return v;
   return "";
 }
+std::string mood_in(const fs::path& p) { return field_in(p, "TREKK_MOOD"); }
 
 }  // namespace
 
@@ -210,6 +214,68 @@ int main() {
           "a click on another's, while one is open, opens that one");
     check(!app.writing_moods(), "and the first, typed in and left, wrote nothing");
     key(ImGuiKey_Escape);
+  }
+
+  // 7: a month typed
+  {
+    auto idle = [&] {   // every read, tidy, write and filing done
+      for (int round = 0; round < 3; ++round) {
+        for (int i = 0; i < 2000 && (app.scanning() || app.tidying() || app.writing_moods() || app.filing()); ++i) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          frame();
+        }
+        frame();
+      }
+    };
+    auto select_all = [&] {
+      io.AddKeyEvent(ImGuiMod_Ctrl, true), io.AddKeyEvent(ImGuiKey_A, true), frame();
+      io.AddKeyEvent(ImGuiKey_A, false), io.AddKeyEvent(ImGuiMod_Ctrl, false), frame();
+    };
+    app.edit_month(track("Alpha"));
+    frame(), frame();
+    check(app.editing_month() == track("Alpha") && app.editing_mood() == -1, "a month cell opened; no mood cell");
+    type("2613x");
+    key(ImGuiKey_Enter);
+    check(app.editing_month() == track("Alpha") && !app.writing_moods(), "2613: not a month, still open, nothing written");
+    select_all();
+    type("2612");
+    key(ImGuiKey_Enter);
+    check(app.editing_month() == track("Bravo"), "2612, Enter: the next with no month (Bravo) opens");
+    settle();
+    check(field_in(lib / "A/EP/01 - Alpha.wav", "TREKK_MONTH") == "2026-12", "Alpha's file: TREKK_MONTH 2026-12");
+    check(app.cat.tracks[static_cast<size_t>(track("Alpha"))].month == "2026-12", "the catalogue: Alpha 2026-12");
+    key(ImGuiKey_Escape);
+    check(app.editing_month() == -1, "Esc closes it");
+
+    // a new track in the inbox: no month found, so typed there, then filed
+    fs::create_directories(lib / "_inbox/bandcamp/Echo - Five");
+    track_file(lib / "_inbox/bandcamp/Echo - Five/Echo - Five.wav", "Echo", "Echo - Five", "", 9);
+    app.rescan(lib.u8string());
+    idle();
+    app.by = 4;   // inbox
+    for (int i = 0; i < 3; ++i) frame();
+    check(app.intake().items.size() == 1 && app.intake().items[0].status == "month to type" && app.rows().size() == 1,
+          "the inbox view: Echo, its month to type");
+    app.edit_month(track("Echo"));
+    frame(), frame();
+    type("26-11");
+    key(ImGuiKey_Enter);
+    settle();
+    idle();
+    check(app.intake().ready == 1 && app.intake().items[0].to == "Echo/Five.wav",
+          "typed: ready, to Echo/Five.wav (" + (app.intake().items.empty() ? "" : app.intake().items[0].to) + ")");
+    app.file_inbox();
+    idle();
+    check(fs::exists(lib / "Echo/Five.wav") && !fs::exists(lib / "_inbox/bandcamp"), "filed; its inbox folders gone");
+    check(field_in(lib / "Echo/Five.wav", "TREKK_MONTH") == "2026-11" && field_in(lib / "Echo/Five.wav", "TREKK_SHELF") == "A",
+          "its month and shelf in the file");
+    check(app.intake().items.empty() && app.file_result() == "filed 1" && app.file_problems().empty(),
+          "the inbox empty, \"filed 1\"");
+    const long echo = track("Echo");
+    check(echo >= 0 && app.cat.tracks[static_cast<size_t>(echo)].month == "2026-11" &&
+              app.cat.tags(app.cat.tracks[static_cast<size_t>(echo)]).title == "Five",
+          "read again: Echo, 2026-11, its title tidied");
+    (void)select_all;
   }
 
   ImGui::DestroyContext();

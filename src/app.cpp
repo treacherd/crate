@@ -81,7 +81,15 @@ void mono(const Theme& t, const char* s, ImU32 ink) {
   if (t.mono) ImGui::PopFont();
 }
 
-const char* kViews[] = {"all", "mood", "month", "shelf"};
+const char* kViews[] = {"all", "mood", "month", "shelf", "inbox"};
+
+// the inbox view's groups, in this order (intake.hpp's statuses)
+const char* kInboxGroups[] = {"ready", "month to type", "tags to fix", "filed already"};
+int inbox_rank(const std::string& s) {
+  for (int k = 0; k < 4; ++k)
+    if (s == kInboxGroups[k]) return k;
+  return 4;
+}
 
 }  // namespace
 
@@ -181,6 +189,9 @@ void App::loaded() {
     if (const LabelFound* f = labels.of(cat.tags(cat.tracks[i])))
       label_found_[i] = static_cast<long>(f - labels.found.data());
   finds_ = finds.path.empty() ? std::vector<Find>(cat.tracks.size()) : finds.match(cat, &labels);
+  intake_ = plan_intake(cat, finds_, &labels);
+  intake_status_.assign(cat.tracks.size(), "");
+  for (const IntakeItem& it : intake_.items) intake_status_[it.track] = it.status;
   report = check(cat, &labels, &tidy_log_);
   ++version_;
   rows_key_.clear();
@@ -190,7 +201,7 @@ void App::loaded() {
 }
 
 void App::rescan(const std::string& root) {
-  if (scanning() || writing_moods() || tidying()) return;
+  if (scanning() || writing_moods() || tidying() || filing()) return;
   error.clear();
   tidy_said_.clear();
   scan_root_ = root;
@@ -291,15 +302,15 @@ void App::pump() {
   }
   if (mood_job_.valid() && mood_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     take_mood(mood_job_.get());
-  if (!mood_job_.valid() && !mood_queue_.empty() && !scanning() && !tidying()) {
+  if (!mood_job_.valid() && !mood_queue_.empty() && !scanning() && !tidying() && !filing()) {
     MoodWrite w = std::move(mood_queue_.front());
     mood_queue_.pop_front();
     mood_job_ = std::async(std::launch::async, [root = cat.root, w] {
       namespace fs = std::filesystem;
-      MoodDone d{w.lead, w.mood, {}, {}};
+      MoodDone d{w.lead, w.mood, w.field, {}, {}};
       for (const std::string& rel : w.rels) {
         std::string err;
-        if (!write_fields((fs::u8path(root) / fs::u8path(rel)).u8string(), {{"TREKK_MOOD", w.mood}}, err)) {
+        if (!write_fields((fs::u8path(root) / fs::u8path(rel)).u8string(), {{w.field, w.mood}}, err)) {
           d.problems.push_back(rel + ": " + err);
           continue;
         }
@@ -311,7 +322,12 @@ void App::pump() {
       return d;
     });
   }
-  if (tidy_wanted_ && !scanning() && !tidying() && !writing_moods()) {
+  if (filing() && file_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) take_filed(file_job_.get());
+  if (rescan_wanted_ && !scanning() && !writing_moods() && !tidying() && !filing()) {
+    rescan_wanted_ = false;
+    rescan(cat.root);
+  }
+  if (tidy_wanted_ && !scanning() && !tidying() && !writing_moods() && !filing()) {
     tidy_wanted_ = false;
     tidy_all();
   }
@@ -350,6 +366,10 @@ std::string App::group_of(const Track& tr) const {
     case 1: return tr.mood.empty() ? "none" : tr.mood;
     case 2: return tr.month.empty() ? "none" : tr.month;
     case 3: return tr.shelf.empty() ? "none" : tr.shelf;
+    case 4: {   // "" for a track not in the inbox: in no group
+      const size_t i = static_cast<size_t>(&tr - cat.tracks.data());
+      return i < intake_status_.size() ? intake_status_[i] : "";
+    }
     default: return "all";
   }
 }
@@ -359,13 +379,15 @@ const std::vector<std::pair<std::string, size_t>>& App::groups() {
   if (key == groups_key_) return groups_;
   groups_key_ = key;
   std::map<std::string, size_t> n;
-  for (const Track& tr : cat.tracks) ++n[group_of(tr)];
+  for (const Track& tr : cat.tracks)
+    if (const std::string g = group_of(tr); !g.empty()) ++n[g];
   groups_.assign(n.begin(), n.end());
   auto none_last = [](const std::string& a, const std::string& b) { return (a == "none") < (b == "none"); };
   std::sort(groups_.begin(), groups_.end(), [&](const auto& a, const auto& b) {
     if (a.first == "none" || b.first == "none") return none_last(a.first, b.first);
     if (by == 1) return mood_rank(a.first) < mood_rank(b.first);
     if (by == 2) return a.first > b.first;  // the newest month first
+    if (by == 4) return inbox_rank(a.first) < inbox_rank(b.first);
     return a.first < b.first;
   });
   return groups_;
@@ -400,7 +422,7 @@ void App::make_rows(int col, bool asc) {
   }
   for (size_t i = 0; i < cat.tracks.size(); ++i) {
     const Track& tr = cat.tracks[i];
-    if (by != 0 && group_of(tr) != group) continue;
+    if (by != 0 && (group.empty() || group_of(tr) != group)) continue;
     if (!words.empty()) {
       const Tags& g = cat.tags(tr);
       if (!matches(norm(g.artist + " " + g.title + " " + g.album + " " + label_of(i) + " " + g.genre + " " + tr.comment)))
@@ -524,6 +546,7 @@ void App::draw(float scale) {
   want_tab = -1;
   ImGui::Dummy(ImVec2(0, g.region - 2 * ImGui::GetStyle().ItemSpacing.y));
   if (tab != 0 && mood_edit_ >= 0) edit_mood(-1);
+  if (tab != 0 && month_edit_ >= 0) edit_month(-1);
   if (tab == 2 && last_tab_ != 2) find_sticks();  // profiles edited, a stick put in, meanwhile
   last_tab_ = tab;
   // the tab over the player, which is under every tab
@@ -588,11 +611,17 @@ void App::draw_bar(const Theme& t, float scale) {
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", tidy_run_->undo ? "Names being put back as they were."
                                               : "Names being tidied: each title down to the track's own name.");
-  } else if (writing_moods()) {
-    std::snprintf(b, sizeof b, "mood %zu", mood_queue_.size() + (mood_job_.valid() ? 1 : 0));
+  } else if (filing()) {
+    std::snprintf(b, sizeof b, "file %zu of %zu", file_done_->load(), intake_.ready);
     mono(t, b, t.dim);
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("Moods typed, being written into their files (TREKK_MOOD), a track at a time.");
+      ImGui::SetTooltip("The inbox's ready tracks being filed: each one's fields written, then moved into the store.");
+  } else if (writing_moods()) {
+    std::snprintf(b, sizeof b, "write %zu", mood_queue_.size() + (mood_job_.valid() ? 1 : 0));
+    mono(t, b, t.dim);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Moods and months typed, being written into their files (TREKK_MOOD, TREKK_MONTH), a "
+                        "track at a time.");
   } else if (!cat.root.empty()) {
     if (kit::action(t, "rescan", false, 0, true)) rescan(cat.root);
     if (ImGui::IsItemHovered())
@@ -622,7 +651,7 @@ void App::draw_bar(const Theme& t, float scale) {
   }
   if (!mood_problems_.empty()) {
     ImGui::SameLine(0, g.gap * 3);
-    std::snprintf(b, sizeof b, "%zu moods not written", mood_problems_.size());
+    std::snprintf(b, sizeof b, "%zu not written", mood_problems_.size());
     mono(t, b, t.hot);
     if (ImGui::IsItemHovered()) {
       std::string all;
@@ -651,7 +680,10 @@ void App::draw_library(const Theme& t, float scale) {
   const Grid g = grid(scale);
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   const ImVec2 avail = ImGui::GetContentRegionAvail();
-  const float col_w = 60 * g.u;  // the view's four choices, and room
+  // the view's five choices on one row, and room
+  float choices = 0;
+  for (const char* v : kViews) choices += ImGui::CalcTextSize(v).x + 2 * ImGui::GetStyle().FramePadding.x + 1;
+  const float col_w = std::max(60 * g.u, choices + 2 * ImGui::GetStyle().WindowPadding.x + 2 * g.u);
   const float info_w = info_width(avail.x, g);   // TRACK, a column at the right
   const float main_w = avail.x - col_w - info_w - 2 * g.region;
 
@@ -667,15 +699,25 @@ void App::draw_library(const Theme& t, float scale) {
     ImGui::Dummy(ImVec2(0, g.u));
     const int hit = kit::choice(t, "by", std::vector<const char*>(std::begin(kViews), std::end(kViews)), by,
                                 {"Every track", "By mood, i to v", "By the month filed, newest first",
-                                 "By shelf: A, the main body; B, the older minimal set"});
+                                 "By shelf: A, the main body; B, the older minimal set",
+                                 "The new tracks in _inbox/: those ready to file, and what the rest wait on"});
     if (hit >= 0 && hit != by) by = hit, group.clear();
     ImGui::Dummy(ImVec2(0, g.u));
+    if (by == 4) draw_file_inbox(t, scale);
     if (by == 0) return;
     ImGui::BeginChild("groups", ImGui::GetContentRegionAvail());
     int clicked;
     std::vector<std::string> tips;
     if (by == 1)
       for (const auto& x : gs) tips.push_back(x.first == "none" ? "No mood: no TREKK_MOOD, comment or mood folder" : "");
+    if (by == 4)
+      for (const auto& x : gs)
+        tips.push_back(x.first == "ready"           ? "A month and a name: file puts them into the store."
+                       : x.first == "month to type" ? "In no month playlist, or found by the title alone: type the "
+                                                      "month it was found into its month cell."
+                       : x.first == "tags to fix"   ? "No artist or title tag: nothing to name its file by."
+                                                    : "Its audio is in the library already: a second download, "
+                                                      "left for you to delete.");
     draw_list(t, scale, gs, group, tips, clicked);
     if (clicked >= 0) group = gs[static_cast<size_t>(clicked)].first;
     ImGui::EndChild();
@@ -712,6 +754,8 @@ void App::draw_library(const Theme& t, float scale) {
                                ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg | ImGuiTableFlags_Hideable;
     if (mood_edit_ >= 0 && std::find(rows_.begin(), rows_.end(), static_cast<size_t>(mood_edit_)) == rows_.end())
       edit_mood(-1);   // its row filtered away, or the group changed
+    if (month_edit_ >= 0 && std::find(rows_.begin(), rows_.end(), static_cast<size_t>(month_edit_)) == rows_.end())
+      edit_month(-1);
     if (ImGui::BeginTable("t", 10, tf, ImGui::GetContentRegionAvail())) {
       // the names stretch, by weight, into what the numbers leave; each
       // number is as wide as its widest value or its heading (and the sort
@@ -745,6 +789,7 @@ void App::draw_library(const Theme& t, float scale) {
           col = ss->Specs[0].ColumnIndex, asc = ss->Specs[0].SortDirection != ImGuiSortDirection_Descending;
       make_rows(col, asc);
       mood_cells_.clear();
+      month_cells_.clear();
       ImGuiListClipper clip;
       clip.Begin(static_cast<int>(rows_.size()));
       if (scroll_to_ >= 0) {   // the track the player's name was clicked for, drawn so it can be scrolled to
@@ -796,13 +841,7 @@ void App::draw_library(const Theme& t, float scale) {
           ImGui::TableSetColumnIndex(5);
           draw_mood_cell(t, rt, i);
           ImGui::TableSetColumnIndex(6);
-          if (const Find& fd = find_of(i); tr.month.empty() && !fd.month.empty()) {
-            // not filed: the month it was found, worked out and not written (accent2, DESIGN.md 3)
-            mono(rt, (fd.month + (fd.sure == "sure" ? "" : "?")).c_str(), on ? rt.text : rt.accent2);  // blue on orange reads poorly
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", find_tip(finds, fd).c_str());
-          } else {
-            mono(rt, tr.month.c_str(), rt.dim);
-          }
+          draw_month_cell(t, rt, i);
           ImGui::TableSetColumnIndex(7);
           mono(rt, mmss(m.seconds).c_str(), rt.dim);
           ImGui::TableSetColumnIndex(8);
@@ -901,6 +940,7 @@ void App::draw_checks(const Theme& t, float scale) {
 
 void App::edit_mood(long track) {
   mood_edit_ = track >= 0 && track < static_cast<long>(cat.tracks.size()) ? track : -1;
+  if (mood_edit_ >= 0) month_edit_ = -1;   // one cell typed in at a time
   mood_frames_ = 0;
   mood_bad_ = false;
   mood_buf_[0] = 0;
@@ -988,18 +1028,8 @@ void App::commit_mood(size_t i, const std::string& m) {
       if (o.mood.empty() && !mood_pending_.count(cat.files[o.lead].path)) next = static_cast<long>(*it);
     }
   const Track& tr = cat.tracks[i];
-  const std::string lead = cat.files[tr.lead].path;
-  bool queued = false;
-  for (const MoodWrite& w : mood_queue_) queued = queued || w.lead == lead;
-  if (tr.own_mood != m || mood_pending_.count(lead)) {   // already its own: nothing to write
-    MoodWrite w{lead, m, {}};
-    for (size_t c : tr.copies) w.rels.push_back(cat.files[c].path);
-    if (queued)
-      for (MoodWrite& q : mood_queue_)
-        if (q.lead == lead) q.mood = m;   // typed again before it was written
-    if (!queued) mood_queue_.push_back(std::move(w));
-    mood_pending_[lead] = m;
-  }
+  if (tr.own_mood != m || mood_pending_.count(cat.files[tr.lead].path))   // already its own: nothing to write
+    queue_write(i, "TREKK_MOOD", m);
   const bool was_playing = player.playing();
   edit_mood(next);
   if (next >= 0) {
@@ -1009,6 +1039,21 @@ void App::commit_mood(size_t i, const std::string& m) {
   }
 }
 
+// a value typed for a track, into every copy, queued behind the others
+void App::queue_write(size_t i, const std::string& field, const std::string& value) {
+  const Track& tr = cat.tracks[i];
+  const std::string lead = cat.files[tr.lead].path;
+  bool queued = false;
+  for (MoodWrite& q : mood_queue_)
+    if (q.lead == lead && q.field == field) q.mood = value, queued = true;   // typed again before it was written
+  if (!queued) {
+    MoodWrite w{lead, value, {}, field};
+    for (size_t c : tr.copies) w.rels.push_back(cat.files[c].path);
+    mood_queue_.push_back(std::move(w));
+  }
+  (field == "TREKK_MONTH" ? month_pending_ : mood_pending_)[lead] = value;
+}
+
 void App::take_mood(MoodDone d) {
   // the chosen, open and playing tracks, by their lead files: folding again
   // may number the tracks afresh
@@ -1016,7 +1061,8 @@ void App::take_mood(MoodDone d) {
     return ti >= 0 && ti < static_cast<long>(cat.tracks.size()) ? cat.files[cat.tracks[static_cast<size_t>(ti)].lead].path
                                                                  : std::string();
   };
-  const std::string sel = lead_of(selected), open = lead_of(mood_edit_), scroll = lead_of(scroll_to_);
+  const std::string sel = lead_of(selected), open = lead_of(mood_edit_), scroll = lead_of(scroll_to_),
+                    open_month = lead_of(month_edit_);
   for (FileRec& f : d.files) {
     auto it = std::lower_bound(cat.files.begin(), cat.files.end(), f.path,
                                [](const FileRec& r, const std::string& p) { return r.path < p; });
@@ -1029,12 +1075,201 @@ void App::take_mood(MoodDone d) {
   loaded();
   selected = sel.empty() ? -1 : track_of(sel);
   mood_edit_ = open.empty() ? -1 : track_of(open);
+  month_edit_ = open_month.empty() ? -1 : track_of(open_month);
   scroll_to_ = scroll.empty() ? -1 : track_of(scroll);
-  // a newer mood typed for it meanwhile stays pending, its write queued
+  // a newer value typed for it meanwhile stays pending, its write queued
   bool again = false;
-  for (const MoodWrite& w : mood_queue_) again = again || w.lead == d.lead;
-  if (!again) mood_pending_.erase(d.lead);
+  for (const MoodWrite& w : mood_queue_) again = again || (w.lead == d.lead && w.field == d.field);
+  if (!again) (d.field == "TREKK_MONTH" ? month_pending_ : mood_pending_).erase(d.lead);
   for (const std::string& p : d.problems) mood_problems_.push_back(p);
+}
+
+// ── typing a month (2026-12-12, the user: "type the month like a mood") ──
+
+void App::edit_month(long track) {
+  month_edit_ = track >= 0 && track < static_cast<long>(cat.tracks.size()) ? track : -1;
+  if (month_edit_ >= 0) mood_edit_ = -1;
+  month_frames_ = 0;
+  month_bad_ = false;
+  month_buf_[0] = 0;
+  if (month_edit_ >= 0) {   // what it has, or the month it was found (likely too), selected: Enter takes it
+    const size_t i = static_cast<size_t>(month_edit_);
+    const Track& tr = cat.tracks[i];
+    const auto p = month_pending_.find(cat.files[tr.lead].path);
+    const std::string m = p != month_pending_.end() ? p->second : !tr.month.empty() ? tr.month : find_of(i).month;
+    std::snprintf(month_buf_, sizeof month_buf_, "%s", m.c_str());
+  }
+}
+
+void App::draw_month_cell(const Theme& t, const Theme& rt, size_t i) {
+  const Track& tr = cat.tracks[i];
+  if (month_edit_ == static_cast<long>(i)) {
+    if (month_frames_ == 0) ImGui::SetKeyboardFocusHere();
+    if (t.mono) ImGui::PushFont(t.mono);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 0));
+    ImGui::PushStyleColor(ImGuiCol_Text, v4(month_bad_ ? t.hot : t.text));
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    auto only = [](ImGuiInputTextCallbackData* d) {   // digits and the dash
+      const ImWchar c = d->EventChar;
+      return (c >= '0' && c <= '9') || c == '-' ? 0 : 1;
+    };
+    const bool enter = ImGui::InputText("##month", month_buf_, sizeof month_buf_,
+                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll |
+                                            ImGuiInputTextFlags_CallbackCharFilter,
+                                        only);
+    const bool active = ImGui::IsItemActive();
+    if (ImGui::IsItemEdited()) month_bad_ = false;
+    {
+      const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+      month_cells_[static_cast<long>(i)] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("The month it was found: 2026-12, 26-12 or 2612. Enter writes it (TREKK_MONTH), and the "
+                        "next track with none opens. Esc, or a click elsewhere, closes it.");
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    if (t.mono) ImGui::PopFont();
+    ++month_frames_;
+    if (enter) {
+      const std::string m = typed_month(month_buf_);
+      if (!month_buf_[0]) edit_month(-1);
+      else if (m.empty()) month_bad_ = true, month_frames_ = 0;   // stays open, in focus again
+      else commit_month(i, m);
+    } else if (month_frames_ > 2 && !active) {
+      edit_month(-1);
+    }
+    return;
+  }
+  const ImVec2 p0 = ImGui::GetCursorScreenPos();
+  const ImVec2 p1(p0.x + ImGui::GetContentRegionAvail().x, p0.y + ImGui::GetTextLineHeight());
+  month_cells_[static_cast<long>(i)] = {(p0.x + p1.x) / 2, (p0.y + p1.y) / 2};
+  const bool on = selected == static_cast<long>(i);
+  const auto pend = month_pending_.find(cat.files[tr.lead].path);
+  const Find& fd = find_of(i);
+  std::string tip;
+  if (pend != month_pending_.end()) {
+    mono(rt, pend->second.c_str(), rt.dim);
+    tip = "Being written into its files.";
+  } else if (tr.month.empty() && !fd.month.empty()) {
+    // not filed: the month it was found, worked out and not written (accent2, DESIGN.md 3)
+    mono(rt, (fd.month + (fd.sure == "sure" ? "" : "?")).c_str(), on ? rt.text : rt.accent2);  // blue on orange reads poorly
+    tip = find_tip(finds, fd) + "\n\nClick to type the month it was found; Enter writes it.";
+  } else {
+    mono(rt, tr.month.c_str(), rt.dim);
+    tip = tr.month.empty() ? "In no month playlist. Click to type the month it was found (2026-12); Enter writes it."
+                           : "Click to type the month it was found; Enter writes it (TREKK_MONTH).";
+  }
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(p0, p1)) {
+    ImGui::SetTooltip("%s", tip.c_str());
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      selected = static_cast<long>(i);
+      edit_month(static_cast<long>(i));
+    }
+  }
+}
+
+void App::commit_month(size_t i, const std::string& m) {
+  // the next track down the table with no month, nor one found for sure
+  long next = -1;
+  const auto at = std::find(rows_.begin(), rows_.end(), i);
+  if (at != rows_.end())
+    for (auto it = at + 1; it != rows_.end() && next < 0; ++it) {
+      const Track& o = cat.tracks[*it];
+      if (o.month.empty() && find_of(*it).sure != "sure" && !month_pending_.count(cat.files[o.lead].path))
+        next = static_cast<long>(*it);
+    }
+  const Track& tr = cat.tracks[i];
+  const std::string lead = cat.files[tr.lead].path;
+  if (own_field(cat.tags(tr), "TREKK_MONTH") != m || month_pending_.count(lead)) queue_write(i, "TREKK_MONTH", m);
+  const bool was_playing = player.playing();
+  edit_month(next);
+  if (next >= 0) {
+    selected = next;
+    scroll_to_ = next;
+    if (was_playing) play_track(next, &rows_);
+  }
+}
+
+// ── filing the inbox (2026-12-12, intake.hpp) ────────────────────────────
+
+void App::file_inbox() {
+  if (filing() || scanning() || tidying() || writing_moods() || !intake_.ready || cat.root.empty()) return;
+  stop_measuring();   // tactus off the files: Windows will not move a file it has open
+  file_result_.clear();
+  file_problems_.clear();
+  file_done_ = std::make_shared<std::atomic<size_t>>(0);
+  file_job_ = std::async(std::launch::async, [root = cat.root, plan = intake_, done = file_done_] {
+    return file_intake(root, plan, [&](size_t k, size_t) { *done = k; });
+  });
+}
+
+void App::take_filed(std::vector<IntakeDone> done) {
+  // the play list follows the files moved, then the library is read again
+  // (its names then tidied, as after every read)
+  std::map<std::string, std::string> moved;
+  size_t n = 0;
+  for (const IntakeDone& d : done) {
+    if (d.moved) moved[d.from] = d.to, ++n;
+    if (!d.problem.empty()) file_problems_.push_back(d.from + ": " + d.problem);
+  }
+  auto through = [&](const std::string& p) {
+    const auto it = moved.find(p);
+    return it == moved.end() ? p : it->second;
+  };
+  for (std::string& q : queue_) q = through(q);
+  // a mood or month typed meanwhile is written at the file's new place
+  for (MoodWrite& w : mood_queue_) {
+    w.lead = through(w.lead);
+    for (std::string& r : w.rels) r = through(r);
+  }
+  for (auto* pending : {&mood_pending_, &month_pending_}) {
+    std::map<std::string, std::string> to;
+    for (const auto& [lead, v] : *pending) to[through(lead)] = v;
+    pending->swap(to);
+  }
+  file_result_ = "filed " + std::to_string(n);
+  if (writing_moods()) rescan_wanted_ = true;
+  else rescan(cat.root);
+}
+
+void App::draw_file_inbox(const Theme& t, float scale) {
+  const Grid g = grid(scale);
+  char b[64];
+  if (filing()) {
+    std::snprintf(b, sizeof b, "filing %zu of %zu", file_done_->load(), intake_.ready);
+    mono(t, b, t.text);
+  } else {
+    const bool can = intake_.ready > 0 && !scanning() && !tidying() && !writing_moods();
+    std::snprintf(b, sizeof b, "file %zu", intake_.ready);
+    if (kit::action(t, b, can, 0, true) && can) file_inbox();
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s", !intake_.ready ? "Nothing ready: a track needs a month (found, or typed) to be filed."
+                              : !can ? "Waiting for the reading or writing under way."
+                                     : "Files the ready tracks into the store. Each one's month, shelf A, and a label "
+                                       "only where labels.py is sure of it, are written into it (TRACK, writes), "
+                                       "then it moves to its place (TRACK, to). Then the library is read again, "
+                                       "which tidies their names. Nothing is deleted.");
+  }
+  if (!file_result_.empty()) {
+    ImGui::SameLine(0, g.gap * 2);
+    mono(t, file_result_.c_str(), file_problems_.empty() ? t.dim : t.hot);
+    if (!file_problems_.empty() && ImGui::IsItemHovered()) {
+      std::string all;
+      for (size_t i = 0; i < file_problems_.size() && i < 30; ++i) all += file_problems_[i] + "\n";
+      ImGui::SetTooltip("%s", all.c_str());
+    }
+  }
+  if (!intake_.zips.empty()) {
+    ImGui::Dummy(ImVec2(0, g.u));
+    std::snprintf(b, sizeof b, "%zu to unzip", intake_.zips.size());
+    ImGui::TextColored(v4(t.hot), "%s", b);
+    if (ImGui::IsItemHovered()) {
+      std::string all = "Zip files in _inbox/: unpack each where it is, then rescan.\n";
+      for (const std::string& z : intake_.zips) all += "\n" + z;
+      ImGui::SetTooltip("%s", all.c_str());
+    }
+  }
+  ImGui::Dummy(ImVec2(0, g.u));
 }
 
 // ── tidying names (2026-12-06, names.hpp) ───────────────────────────────
@@ -1049,7 +1284,7 @@ void App::tidy_all() {
 }
 
 void App::tidy_tracks(const std::vector<size_t>& findings, bool automatic) {
-  if (tidying() || scanning() || writing_moods() || cat.root.empty()) return;
+  if (tidying() || scanning() || writing_moods() || filing() || cat.root.empty()) return;
   namespace fs = std::filesystem;
   auto jobs = std::make_shared<std::vector<TidyJob>>();
   const std::string playing_path = player.path();
@@ -1160,15 +1395,17 @@ void App::take_tidy() {
                                                                  : std::string();
   };
   const std::string sel = through(lead_of(selected)), open = through(lead_of(mood_edit_)),
-                    scroll = through(lead_of(scroll_to_));
+                    scroll = through(lead_of(scroll_to_)), open_month = through(lead_of(month_edit_));
   for (std::string& q : queue_) q = through(q);
   for (MoodWrite& w : mood_queue_) {
     w.lead = through(w.lead);
     for (std::string& r : w.rels) r = through(r);
   }
-  std::map<std::string, std::string> pending;
+  std::map<std::string, std::string> pending, pending_months;
   for (const auto& [lead, m] : mood_pending_) pending[through(lead)] = m;
   mood_pending_.swap(pending);
+  for (const auto& [lead, m] : month_pending_) pending_months[through(lead)] = m;
+  month_pending_.swap(pending_months);
   // each file written, at its new name, as read again (one not read keeps
   // its old size and time, so the next rescan reads it)
   for (TidyRun::Done& d : run->files) {
@@ -1186,6 +1423,7 @@ void App::take_tidy() {
   loaded();
   selected = sel.empty() ? -1 : track_of(sel);
   mood_edit_ = open.empty() ? -1 : track_of(open);
+  month_edit_ = open_month.empty() ? -1 : track_of(open_month);
   scroll_to_ = scroll.empty() ? -1 : track_of(scroll);
   tidy_result_ = (run->undo ? "put back " : "tidied ") + std::to_string(run->written);
   tidy_problems_ = run->problems;
@@ -1350,6 +1588,18 @@ void App::draw_track(const Theme& t, float scale, float w, float h) {
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", find_tip(finds, fd).c_str());
     }
     row("shelf", tr.shelf);
+    // a new track in the inbox: where it goes, and what is written; or what it waits on
+    if (const IntakeItem* it = intake_.of(static_cast<size_t>(selected))) {
+      gap();
+      row("inbox", it->status, false, it->status == "ready" ? t.text : t.hot);
+      if (!it->to.empty()) row("to", it->to, false, t.accent2);
+      std::string w;
+      for (const auto& [k, v] : it->fields) w += (w.empty() ? "" : "  ") + (k == "label" ? "label " + v : k.substr(6) + " " + v);
+      if (it->status == "ready" && !w.empty()) row("writes", w, false, t.accent2);
+      if (!it->why.empty()) row("waits", it->why, false, t.dim);
+      if (!it->label_note.empty()) row("", "label: " + it->label_note, false, t.dim);
+      for (const std::string& o : it->others) row("", "and " + o + ", left", false, t.dim);
+    }
     gap();
     // for mixing
     row("bpm", tg.bpm, true);

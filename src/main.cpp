@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <thread>
 
@@ -19,6 +20,7 @@
 #include "catalogue.hpp"
 #include "checks.hpp"
 #include "finds.hpp"
+#include "intake.hpp"
 #include "labels.hpp"
 #include "names.hpp"
 #include "tidylog.hpp"
@@ -67,6 +69,7 @@ void usage() {
                "       crate tag FILE TREKK_NAME=VALUE...\n"
                "       crate tidy CATALOGUE [--go]\n"
                "       crate found CATALOGUE [--store FILE] [--all]\n"
+               "       crate intake CATALOGUE [--go]\n"
                "       crate stick STICK [--catalogue FILE] [--profile NAME|FILE] [--sync add|match|fresh] [--go]\n"
 #ifdef CRATE_WINDOW
                "       crate [window] [CATALOGUE] [--stick DRIVE] [--shot DIR] [--size WxH]\n"
@@ -102,12 +105,16 @@ void usage() {
                "(tracks_data/months/tracks.json, or --store): the tracks with no month (--all: every\n"
                "track, with the month it is filed under beside it), how each was matched, and how\n"
                "many agree. Nothing is written.\n"
+               "intake: the tracks in _inbox/ and where each would be filed -- its month (typed, or\n"
+               "found), shelf A, a label only where tracks_data/labels.py is sure -- or what it waits\n"
+               "on; --go writes those fields and moves each ready file into the store, then reads the\n"
+               "library again into the catalogue. Nothing is deleted.\n"
                "stick: the library's tracks onto a CDJ stick (a drive or folder) by a profile\n"
                "(tracks_data/sticks/NAME.toml; built in: everything -- shelf/year/month/mood/\n"
                "Artist - Title). Prints the plan; --go builds it. add writes what is new or changed,\n"
                "match also takes off what the profile no longer holds, fresh rewrites it all. Only\n"
                "files crate wrote (crate-stick.json on the stick) are ever replaced or taken off.\n"
-               "No other command writes to an audio file: tag, tidy --go.\n");
+               "No other command writes to an audio file: tag, tidy --go, intake --go.\n");
 }
 
 int write_report(const crate::Catalogue& c, const std::string& path) {
@@ -426,6 +433,68 @@ int found(const std::vector<std::string>& a, const std::string& program) {
   return 0;
 }
 
+// crate intake: the inbox's plan, and with --go, filed (intake.hpp)
+int intake(const std::vector<std::string>& a, const std::string& program) {
+  const bool go = a.size() > 3 && a[3] == "--go";
+  if (a.size() > 4 || (a.size() == 4 && !go)) {
+    usage();
+    return 2;
+  }
+  crate::Catalogue c;
+  std::string err;
+  if (!crate::load(a[2], c, err)) {
+    std::fprintf(stderr, "crate: %s\n", err.c_str());
+    return 1;
+  }
+  crate::Labels labels;
+  const std::string lf = crate::find_labels(a[2], program);
+  if (!lf.empty() && !crate::load_labels(lf, labels, err)) std::fprintf(stderr, "crate: labels: %s\n", err.c_str());
+  crate::Finds finds;
+  const std::string store = crate::find_finds(a[2], program);
+  if (store.empty()) std::fprintf(stderr, "crate: no month store (tracks_data/months/tracks.json): no month found for any\n");
+  else if (!crate::load_finds(store, finds, err)) std::fprintf(stderr, "crate: %s\n", err.c_str());
+  const crate::IntakePlan p = crate::plan_intake(c, finds.path.empty() ? std::vector<crate::Find>() : finds.match(c, &labels), &labels);
+  std::map<std::string, size_t> by;
+  for (const crate::IntakeItem& it : p.items) {
+    ++by[it.status];
+    const crate::Tags& g = c.tags(c.tracks[it.track]);
+    std::printf("%-14s %s - %s\n", it.status.c_str(), g.artist.c_str(), g.title.c_str());
+    std::printf("    from  %s\n", it.from.c_str());
+    if (!it.to.empty()) std::printf("    to    %s\n", it.to.c_str());
+    if (!it.why.empty()) std::printf("    waits %s\n", it.why.c_str());
+    if (!it.month.empty()) std::printf("    month %s (%s)\n", it.month.c_str(), it.month_from.c_str());
+    std::printf("    label %s\n", it.label.empty() ? it.label_note.c_str() : it.label.c_str());
+    std::string w;
+    for (const auto& [k, v] : it.fields) w += (w.empty() ? "" : ", ") + k + "=" + v;
+    if (!w.empty() && it.status == "ready") std::printf("    write %s\n", w.c_str());
+    for (const std::string& o : it.others) std::printf("    left  %s (another copy)\n", o.c_str());
+  }
+  for (const std::string& z : p.zips) std::printf("unzip first: %s\n", z.c_str());
+  std::string counts;
+  for (const auto& [k, n] : by) counts += (counts.empty() ? "" : ", ") + std::to_string(n) + " " + k;
+  std::fprintf(stderr, "crate: %zu tracks in _inbox/%s%s\n", p.items.size(), counts.empty() ? "" : ": ", counts.c_str());
+  if (!go) {
+    if (p.ready) std::fprintf(stderr, "crate: --go files the %zu ready\n", p.ready);
+    return 0;
+  }
+  size_t moved = 0, problems = 0, to_tidy = 0;
+  for (const crate::IntakeItem& it : p.items) to_tidy += it.status == "ready" && it.to_tidy;
+  for (const crate::IntakeDone& d : crate::file_intake(c.root, p)) {
+    if (d.moved) ++moved, std::printf("filed  %s\n", d.to.c_str());
+    if (!d.problem.empty()) ++problems, std::printf("PROBLEM %s: %s\n", d.from.c_str(), d.problem.c_str());
+  }
+  const crate::Catalogue again = crate::scan(c.root, &c, static_cast<int>(std::max(1u, std::thread::hardware_concurrency())));
+  if (!crate::save(a[2], again, err)) {
+    std::fprintf(stderr, "crate: %s\n", err.c_str());
+    return 1;
+  }
+  std::fprintf(stderr, "crate: %zu filed, %zu problems; the library read again into %s\n", moved, problems, a[2].c_str());
+  if (to_tidy)
+    std::fprintf(stderr, "crate: %zu named by their names tidied: the window's next read tidies their tags, or crate tidy %s --go\n",
+                 to_tidy, a[2].c_str());
+  return problems ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
   const std::vector<std::string> a = utf8_args(argc, argv);
 #ifdef CRATE_WINDOW
@@ -460,6 +529,7 @@ int main(int argc, char** argv) {
   if (cmd == "stick") return stick(a);
   if (cmd == "tidy") return tidy(a, a[0]);
   if (cmd == "found") return found(a, a[0]);
+  if (cmd == "intake") return intake(a, a[0]);
   std::string catalogue = "crate.json", report;
   bool again = false;
   int threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));

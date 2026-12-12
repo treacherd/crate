@@ -159,9 +159,17 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h,
   for (int i = 0; i < theme_count(); ++i) {
     app.theme_i = i;
     apply_theme(i, 1.0f);
-    for (int tab = 0; tab < 3; ++tab) {
+    // the tabs, then LIBRARY's inbox view twice, where the inbox has tracks:
+    // the ready group, and the group whose month is to type, its cell open
+    for (int shot = 0; shot < 5; ++shot) {
+      const int tab = shot >= 3 ? 0 : shot;
+      const char* inbox_group = shot == 3 ? "ready" : "month to type";
+      if (shot >= 3 && std::none_of(app.intake().items.begin(), app.intake().items.end(),
+                                     [&](const IntakeItem& it) { return it.status == inbox_group; }))
+        continue;
       app.want_tab = tab;
-      if (tab == 0) app.by = 1, app.group = "ii";
+      if (shot == 0) app.by = 1, app.group = "ii";
+      if (shot >= 3) app.by = 4, app.group = inbox_group, app.edit_mood(-1);
       if (tab == 1)   // a kind with an action, where it has rows: names tidied, else names to tidy
         for (const char* id : {"names", "tidied"})
           for (size_t k = 0; k < kKindCount; ++k)
@@ -191,7 +199,8 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h,
       if (!app.rows().empty()) {  // the first row chosen, its track shown
         const size_t r = app.rows().front();
         app.selected = tab == 0 ? static_cast<long>(r) : app.report.findings[r].track;
-        if (tab == 0) app.edit_mood(static_cast<long>(r));   // and its mood cell open, as typing
+        if (shot == 0) app.edit_mood(static_cast<long>(r));   // and its mood cell open, as typing
+        if (shot == 4) app.edit_month(static_cast<long>(r));  // its month cell, as typing
       }
       for (int f = 0; f < 2; ++f) frame();
       const ImU32 g = theme(i).ground;
@@ -200,7 +209,8 @@ int run_shot(const std::string& catalogue, const std::string& dir, int w, int h,
       soft_render(ImGui::GetDrawData(), atlas, aw, ah, static_cast<int>(w * fb), static_cast<int>(h * fb), fb, px);
       std::string name = theme(i).name;
       std::replace(name.begin(), name.end(), ' ', '_');
-      const std::string out = dir + "/" + std::to_string(i + 1) + "_" + name + (tab == 0 ? "_library" : tab == 1 ? "_checks" : "_stick") + ".png";
+      const char* what[] = {"_library", "_checks", "_stick", "_inbox", "_inbox_month"};
+      const std::string out = dir + "/" + std::to_string(i + 1) + "_" + name + what[shot] + ".png";
       stbi_write_png(out.c_str(), static_cast<int>(w * fb), static_cast<int>(h * fb), 4, px.data(),
                      static_cast<int>(w * fb) * 4);
       std::printf("%s\n", out.c_str());
