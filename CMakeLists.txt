@@ -149,6 +149,8 @@ if(WIN32)
     # they are the Mac's. user32: a box for why the window cannot open
     set_target_properties(crate PROPERTIES WIN32_EXECUTABLE ON)
     target_link_libraries(crate PRIVATE user32)
+    enable_language(RC)
+    target_sources(crate PRIVATE src/crate.rc)  # the icon
   endif()
 endif()
 

@@ -136,10 +136,14 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   necessarily going to be used like that, just a normal window"): no
   console opens with crate.exe; the commands still run there, printing
   nowhere -- they are the Mac's. Why the window cannot open, in a message
-  box. **The icon: DRAFTS** (`icon/make_icons.py`, precession's way: a
-  pixel grid, cream, brand orange, black, a play button and a waveform);
-  round 2 on the fine grid (the user: "fine pixels") awaits the user's
-  pick, then `--final` writes crate.ico for a `.rc`, as precession's.
+  box. **The icon: CHOSEN 2026-12-12** (`icon/make_icons.py`, precession's
+  way: a fine pixel grid, cream, brand orange, black): e, an orange disc
+  with the play triangle cut out over a waveform -- the user: "e is
+  probably the one, with the play triangle moved slightly to the left in
+  the circle so it's actually centred" (its centroid on the disc's
+  centre). `--final` writes `icon/crate.ico` (tracked), which
+  `src/crate.rc` puts in crate.exe: Explorer, the taskbar, the title bar.
+  `crate.icns` (for a Mac .app to come) needs iconutil outside the sandbox.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each

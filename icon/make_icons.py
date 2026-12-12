@@ -4,6 +4,7 @@ orange and black, drawn on a pixel grid and blown up with no smoothing, so
 it reads as pixels).
 
     ../../../.venv/bin/python make_icons.py          # drafts/r2/*.png, sheet_r2.png (--r1: round 1 too)
+    ../../../.venv/bin/python make_icons.py --final  # crate.ico, crate.icns: CHOSEN, e centred
 
 Round 1 (2026-12-12, the user: "a little play button with a model
 waveform/ timeline ... in the style of the programme colours"): eight
@@ -205,6 +206,18 @@ ROUND2['i_dark_wave_in_play'] = dict(ROUND1['f_wave_in_play'], grid=192, ground=
 ])
 
 
+# CHOSEN (the user, 2026-12-12: "e is probably the one, with the play
+# triangle moved slightly to the left in the circle so it's actually
+# centred"): e on the fine grid, the triangle's centroid on the disc's
+# centre. Drawn full-bleed: --final cuts the tile's corners smooth, as
+# precession's (its pixel corner sat sharp beside other icons)
+CHOSEN = dict(ROUND2['e_disc_play'], corner=0.0, ops=[
+    ('disc', 0.5, 0.4, 0.28, ORANGE),
+    ('tri', 0.5, 0.4, 0.26, CREAM),
+    ('bars', dict(n=14, x0=0.14, x1=0.86, ymid=0.84, tall=0.16, c=BLACK)),
+])
+
+
 def sheet(drafts, out_dir, path):
     sizes = (512, 128, 32, 16)
     pad, label_w = 16, 260
@@ -226,8 +239,56 @@ def sheet(drafts, out_dir, path):
     print('wrote', path)
 
 
+def squircle(n, corner=0.62, exponent=4.0, ss=4):
+    """Apple's macOS tile as an n x n alpha mask (precession's make_icons.py)"""
+    m = n * ss
+    c = np.abs((np.arange(m) + 0.5) / m * 2 - 1)
+    qx = np.maximum(c[None, :] - (1 - corner), 0) / corner
+    qy = np.maximum(c[:, None] - (1 - corner), 0) / corner
+    inside = qx ** exponent + qy ** exponent <= 1.0
+    cover = inside.reshape(n, ss, n, ss).mean(axis=(1, 3))
+    return Image.fromarray((cover * 255).round().astype(np.uint8), 'L')
+
+
+def final():
+    """CHOSEN at every size an OS asks for, as precession's: its pixels blown
+    up whole (6x, nearest), the tile's corners cut smooth, each size shrunk
+    from that. crate.ico (src/crate.rc puts it in crate.exe) and crate.icns,
+    both tracked so a build needs no Pillow."""
+    import subprocess
+    import tempfile
+    small = render(CHOSEN)
+    master = small.resize((small.width * 6, small.height * 6), Image.NEAREST)
+    master.putalpha(squircle(master.width))
+
+    def at(n):
+        return master.resize((n, n), Image.LANCZOS)
+
+    def mac(n):   # Apple's grid: the tile 824 of 1024, centred
+        canvas = Image.new('RGBA', (n, n), (0, 0, 0, 0))
+        k = round(n * 824 / 1024)
+        canvas.paste(at(k), ((n - k) // 2, (n - k) // 2))
+        return canvas
+    at(256).save(HERE / 'crate.ico', sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
+    at(1024).save(HERE / 'crate_1024.png')  # to look at; gitignored
+    # the Mac's, for a crate.app to come (iconutil will not run in Claude's sandbox)
+    with tempfile.TemporaryDirectory() as tmp:
+        iconset = pathlib.Path(tmp) / 'crate.iconset'
+        iconset.mkdir()
+        for n in (16, 32, 128, 256, 512):
+            mac(n).save(iconset / ('icon_%dx%d.png' % (n, n)))
+            mac(n * 2).save(iconset / ('icon_%dx%d@2x.png' % (n, n)))
+        r = subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o', str(HERE / 'crate.icns')])
+        if r.returncode:
+            print('crate.icns NOT written (iconutil failed); crate.ico written')
+            return
+    print('wrote crate.icns, crate.ico')
+
+
 def main():
     import sys
+    if '--final' in sys.argv:
+        return final()
     if '--r1' in sys.argv:
         sheet(ROUND1, HERE / 'drafts' / 'r1', HERE / 'sheet_r1.png')
     sheet(ROUND2, HERE / 'drafts' / 'r2', HERE / 'sheet_r2.png')

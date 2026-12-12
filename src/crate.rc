@@ -1,0 +1,4 @@
+// The icon (icon/make_icons.py --final). Named GLFW_ICON because GLFW loads
+// that resource for the window and the taskbar; being the first icon in the
+// .exe, it is Explorer's too (as precession's).
+GLFW_ICON ICON "../icon/crate.ico"
