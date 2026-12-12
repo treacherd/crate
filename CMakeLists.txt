@@ -142,6 +142,14 @@ if(WIN32)
   # shell32: the command line as UTF-16
   target_link_libraries(crate PRIVATE shell32)
   target_compile_definitions(crate PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+  if(CRATE_WINDOW)
+    # a windowed program, as any finished one: no console opens with it (the
+    # user, 2026-12-12: "it's not necessarily going to be used like that,
+    # just a normal window"). The commands still run, their text unseen --
+    # they are the Mac's. user32: a box for why the window cannot open
+    set_target_properties(crate PROPERTIES WIN32_EXECUTABLE ON)
+    target_link_libraries(crate PRIVATE user32)
+  endif()
 endif()
 
 enable_testing()

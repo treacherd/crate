@@ -18,6 +18,10 @@
 
 #include <GLFW/glfw3.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
@@ -25,11 +29,20 @@ namespace crate {
 
 namespace {
 App* g_app = nullptr;
+
+// why the window cannot open: on Windows in a box, since crate.exe is a
+// windowed program there and has no console to print to
+void cannot(const char* why) {
+  std::fprintf(stderr, "crate: %s\n", why);
+#ifdef _WIN32
+  MessageBoxA(nullptr, why, "crate", MB_OK | MB_ICONERROR);
+#endif
+}
 }
 
 int run_window(const std::string& catalogue, const std::string& stick) {
   if (!glfwInit()) {
-    std::fprintf(stderr, "crate: no window: GLFW would not start (a desktop session is needed)\n");
+    cannot("no window: GLFW would not start (a desktop session is needed)");
     return 1;
   }
 #ifdef __APPLE__
@@ -49,7 +62,7 @@ int run_window(const std::string& catalogue, const std::string& stick) {
   glfwWindowHint(GLFW_MAXIMIZED, GLFW_TRUE);
   GLFWwindow* win = glfwCreateWindow(1280, 800, "crate", nullptr, nullptr);
   if (!win) {
-    std::fprintf(stderr, "crate: the window would not open (OpenGL 3 is needed)\n");
+    cannot("the window would not open (OpenGL 3 is needed)");
     glfwTerminate();
     return 1;
   }

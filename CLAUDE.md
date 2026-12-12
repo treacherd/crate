@@ -132,6 +132,14 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   Rehearsed on a scratch copy of library-copy files (8 filed, the audio the
   same); `tests/test_intake.cpp`, `tests/test_mood.cpp` 7. Unrun on the
   laptop: the user's first batch of new purchases is the test (TODO.md).
+- **A windowed program on Windows: 2026-12-12** (the user: "it's not
+  necessarily going to be used like that, just a normal window"): no
+  console opens with crate.exe; the commands still run there, printing
+  nowhere -- they are the Mac's. Why the window cannot open, in a message
+  box. **The icon: DRAFTS** (`icon/make_icons.py`, precession's way: a
+  pixel grid, cream, brand orange, black, a play button and a waveform);
+  round 2 on the fine grid (the user: "fine pixels") awaits the user's
+  pick, then `--final` writes crate.ico for a `.rc`, as precession's.
 - **Checked against `tracks_data/library_index.py`** on the library copy in
   `software/tactus/train/data/tracks/` (380 files, 4 s on 8 threads): the
   mood agrees on every track; tags agree, but for crate trimming each

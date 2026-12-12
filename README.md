@@ -495,7 +495,11 @@ cmake -S software/crate -B software/crate/build-win \
 software/crate/tools/make_dist.sh     # both, then dist/crate-windows.zip
 ```
 
-`-DCRATE_WINDOW=OFF` builds the command without the window;
+On Windows `crate.exe` is a windowed program (the user, 2026-12-12: "just
+a normal window"): no console opens with it, and the commands, which still
+run, print nowhere -- they are the Mac's. Why the window cannot open is said
+in a message box. `-DCRATE_WINDOW=OFF` builds the command without the window
+(and as a console program);
 `-DCRATE_TEMPO=OFF` builds it without tactus and miniaudio (no tempos).
 TagLib (`third_party/taglib-2.3.2/`) is always built in.
 

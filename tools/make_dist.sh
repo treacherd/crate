@@ -34,6 +34,10 @@ printf '%s\r\n' \
   "            Click a track's mood to type one (i-v): Enter writes it into the file (TREKK_MOOD) and" \
   "            opens the next track down with no mood -- playing it, if one was playing. Esc, or a" \
   "            click anywhere else, closes it with nothing written. Space still pauses meanwhile." \
+  "            The inbox view: new purchases in tracks\\_inbox -- ready, month to type, tags to fix," \
+  "            filed already. Click a month to type it (2612 = 2026-12), Enter writes it. TRACK shows" \
+  "            where each will go and what is written; file N writes them and moves them into the" \
+  "            library, then reads it again. Unzip Bandcamp downloads first; nothing is deleted." \
   "  CHECKS    what is worth a look: copies, a track bought twice, a mood comment against its folder," \
   "            a BPM tag off the tempo tactus counts, no BPM tag..." \
   "            names tidied: each title down to the track's own name (an artist in front moved into" \
@@ -60,20 +64,8 @@ printf '%s\r\n' \
   "window once: the label column then shows, dim, the label looked up for each Bandcamp track -- how" \
   "sure on hover. crate keeps a copy beside crate.json and finds it there from then on." \
   "" \
-  "Every heading explains itself on hover. From a console:" \
-  "  crate scan FOLDER --report report.md     the catalogue and a report, no window" \
-  "  crate tempo crate.json                   the tempos, no window" \
-  "  crate show FILE                          what crate reads from one file, and its tempo" \
-  "  crate trywrite FOLDER                    a rehearsal of writing tags: each file is COPIED into a" \
-  "                                           temporary folder, crate's own fields written into the" \
-  "                                           copy, and the copy checked (audio and every other tag as" \
-  "                                           they were); your files are only read. Run it on tracks" \
-  "                                           before crate ever writes a tag there" \
-  "  crate tag FILE TREKK_MOOD=ii              writes crate's own fields into FILE (checked, then" \
-  "                                           swapped in)" \
-  "  crate tidy crate.json [--go]             the names to tidy, as CHECKS lists them; --go writes" \
-  "                                           them all, into the same log (then rescan)" \
-  "  crate stick E:\\ [--profile NAME] [--sync add|match|fresh] [--go]" \
-  "                                           the stick's plan, no window; --go builds it" > "$win/README.txt"
+  "Every heading explains itself on hover. crate.exe is a normal window: no console opens with it." \
+  "(Its commands -- crate scan, tidy, intake, stick ... -- are run on the Mac; on Windows they" \
+  "still run, but their text goes nowhere.)" > "$win/README.txt"
 (cd "$dist" && zip -qr crate-windows.zip crate-windows)
 echo "built: $dist/crate-windows.zip ($(du -h "$dist/crate-windows.zip" | cut -f1))"
