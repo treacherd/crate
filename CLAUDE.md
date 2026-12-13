@@ -78,7 +78,13 @@ and how it will work: `docs/plan.md`. How to build and run: `README.md`.
   callback with no device; on the Mac's own output (outside the sandbox:
   inside it CoreAudio does not answer, and it says "no audio") it played,
   paused, moved, changed track and ended. Unheard on the laptop
-  (TODO.md). Intake is next.
+  (TODO.md). Intake is next. **A click on the overview moved only the
+  playhead on an MP3 (fixed 2026-12-13, the user's report)**: miniaudio's
+  `ma_decoder_init_memory` gives an MP3 to dr_mp3's memory mode, whose seek
+  table is wrong; the file, still read whole, is now read through crate's
+  own callbacks (`held_read`/`held_seek`). test_player 10 checks where a
+  real MP3 is heard from after a seek (the library copy's, when here).
+  The user, on the laptop the same day: "fixed, works very nicely".
 - **Names tidied: BUILT 2026-12-06** (the user: "all tracks should be
   called only the name of the track"; "(Original Mix)" off -- "I've never
   thought that added much in this scene"; Pattern073 is Ted Amber's, Venus

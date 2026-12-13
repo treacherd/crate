@@ -10,6 +10,9 @@
 //   7. another file at another rate takes over; a newer load beats an older
 //   8. a file not there: said, and nothing plays
 //   9. the overview: the file's length and loudness, and the player reads it
+//  10. a real MP3 (the library copy's, when it is here: made MP3 frames are
+//      not sound) is heard from where it was moved to -- a seek through the
+//      seek table once only moved the playhead (2026-12-13)
 #include "player.hpp"
 
 #include <chrono>
@@ -22,6 +25,7 @@
 #include <vector>
 
 #include "make_files.hpp"
+#include "miniaudio.h"
 
 using namespace mk;
 
@@ -185,6 +189,63 @@ int main() {
   expect(p.overview() && p.overview()->peak.size() == 1600, "the player reads the loaded file's");
   std::atomic<bool> stop{true};
   expect(!crate::read_overview(a, 300, ov, err, &stop) && err == "stopped", "asked to stop: stopped");
+
+  // 10
+  namespace fs = std::filesystem;
+  std::string mp3;
+  const fs::path lib = fs::path(__FILE__).parent_path() / "../../tactus/train/data/tracks";
+  std::error_code ec;
+  if (fs::is_directory(lib, ec))
+    for (const auto& e : fs::recursive_directory_iterator(lib, ec))
+      if (e.path().extension() == ".mp3") {
+        mp3 = e.path().u8string();
+        break;
+      }
+  if (mp3.empty()) {
+    std::printf("--    a real MP3: none here (the library copy is not on this machine)\n");
+  } else {
+    ma_decoder_config dc = ma_decoder_config_init(ma_format_f32, 2, 0);
+    ma_decoder r;
+    ma_uint64 len = 0, got = 0;
+    std::vector<float> all;
+    if (ma_decoder_init_file(mp3.c_str(), &dc, &r) == MA_SUCCESS) {
+      ma_decoder_get_length_in_pcm_frames(&r, &len);
+      all.resize(len * 2);
+      ma_decoder_read_pcm_frames(&r, all.data(), len, &got);
+      ma_decoder_uninit(&r);
+    }
+    expect(got > 0 && got == len, "a real MP3, read whole for the comparison");
+    crate::Player m;
+    m.no_device();
+    m.load(mp3, 0, true);
+    settle(m);
+    std::vector<float> o(4096 * 2);
+    for (int i = 0; i < 10; ++i) m.render(o.data(), 4096);
+    const double secs = static_cast<double>(len) / r.outputSampleRate;
+    for (double frac : {0.7, 0.2, 0.9}) {
+      m.seek(secs * frac);
+      for (int i = 0; i < 4; ++i) m.render(o.data(), 4096);   // fade out, move, fade in
+      const long long at = std::llround(m.position() * r.outputSampleRate);
+      m.render(o.data(), 4096);
+      // where in the file this sound is from: the best match within 2 s of the playhead
+      const long long w = 2 * r.outputSampleRate;
+      long long best = -1;
+      double bc = -2;
+      for (long long k = std::max(0LL, at - w); k < std::min<long long>(at + w, static_cast<long long>(len) - 4096); ++k) {
+        double xy = 0, xx = 0, yy = 0;
+        for (int i = 0; i < 4096; i += 8) {
+          const double x = o[i * 2], y = all[(k + i) * 2];
+          xy += x * y, xx += x * x, yy += y * y;
+        }
+        const double c = xy / std::sqrt(xx * yy + 1e-12);
+        if (c > bc) bc = c, best = k;
+      }
+      char b[160];
+      std::snprintf(b, sizeof b, "an MP3 moved to %.0f%%: heard from %.2f s, the playhead at %.2f s", frac * 100,
+                    best / static_cast<double>(r.outputSampleRate), at / static_cast<double>(r.outputSampleRate));
+      expect(bc > 0.99 && std::llabs(best - at) < r.outputSampleRate / 20, b);
+    }
+  }
 
   std::filesystem::remove(std::filesystem::u8path(a));
   std::filesystem::remove(std::filesystem::u8path(b));

@@ -36,11 +36,38 @@ constexpr ma_uint32 kSeekPoints = 2048;
 // meanwhile (2026-12-06, typing a mood while the track plays) -- Windows
 // will not replace a file another handle has open. A Held is standard
 // layout, its decoder first: the ma_decoder* handed about IS the Held*.
+//
+// The bytes are read through crate's own callbacks, NOT ma_decoder_init_memory:
+// that hands an MP3 to dr_mp3's memory mode, whose seek table points at the
+// wrong bytes -- every seek "succeeded" and the sound played on from where
+// it was (2026-12-13, the user: a click on the overview did not move it).
+// Through callbacks dr_mp3 reads as from a file, where the table is right.
 struct Held {
   ma_decoder d;
   uint8_t* bytes;
+  size_t size = 0, at = 0;
 };
 static_assert(std::is_standard_layout<Held>::value, "a Held* must be its decoder's address");
+
+ma_result held_read(ma_decoder* d, void* out, size_t n, size_t* got) {
+  Held* h = reinterpret_cast<Held*>(d);
+  const size_t k = std::min(n, h->size - h->at);
+  std::memcpy(out, h->bytes + h->at, k);
+  h->at += k;
+  if (got) *got = k;
+  return k == 0 && n > 0 ? MA_AT_END : MA_SUCCESS;
+}
+
+ma_result held_seek(ma_decoder* d, ma_int64 off, ma_seek_origin origin) {
+  Held* h = reinterpret_cast<Held*>(d);
+  const ma_int64 base = origin == ma_seek_origin_current ? static_cast<ma_int64>(h->at)
+                        : origin == ma_seek_origin_end   ? static_cast<ma_int64>(h->size)
+                                                         : 0;
+  const ma_int64 to = base + off;
+  if (to < 0 || to > static_cast<ma_int64>(h->size)) return MA_BAD_SEEK;
+  h->at = static_cast<size_t>(to);
+  return MA_SUCCESS;
+}
 
 // the whole file; false if it cannot be read (or is empty)
 bool read_whole(const std::string& path, uint8_t*& bytes, size_t& n) {
@@ -68,7 +95,8 @@ ma_decoder* open_decoder(const std::string& path, ma_uint32 seek_points) {
   dc.seekPointCount = seek_points;
   auto* h = new Held{};
   h->bytes = bytes;
-  if (ma_decoder_init_memory(bytes, n, &dc, &h->d) != MA_SUCCESS) {
+  h->size = n;
+  if (ma_decoder_init(&held_read, &held_seek, nullptr, &dc, &h->d) != MA_SUCCESS) {
     delete[] bytes;
     delete h;
     return nullptr;
