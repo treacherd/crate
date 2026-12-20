@@ -491,7 +491,7 @@ track and ended. Not yet heard on the laptop.
 cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
 # Windows, cross-built on the Mac (mingw-w64, as precession's and scenelab's):
 cmake -S software/crate -B software/crate/build-win \
-      -DCMAKE_TOOLCHAIN_FILE=../precession/core/cmake/mingw-w64.cmake
+      -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake
 software/crate/tools/make_dist.sh     # both, then dist/crate.app and dist/crate-windows.zip
 ```
 

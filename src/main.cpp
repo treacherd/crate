@@ -27,7 +27,7 @@
 #include "stick.hpp"
 #include "tagwrite.hpp"
 #ifdef CRATE_WINDOW
-#include "../../precession/core/src/trekk_root.hpp"  // exe_path
+#include "exe_path.hpp"
 #include "window.hpp"
 #endif
 #ifdef _WIN32

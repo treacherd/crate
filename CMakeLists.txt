@@ -2,13 +2,13 @@
 # (docs/plan.md). C++17, the suite's way (software/README.md, "What the suite
 # shares"):
 #
-#   cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
-#   ctest --test-dir software/crate/build
+#   cmake -S . -B build && cmake --build build
+#   ctest --test-dir build
 #
 # The core reads tags by its own reader (src/tags.*) and each track's
 # identity by hashing its compressed audio (src/media.*). Tags are WRITTEN by
 # TagLib (third_party/, the user's go 2026-12-06): src/tagwrite.*.
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.28)  # FetchContent ... EXCLUDE_FROM_ALL
 project(crate C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -76,11 +76,19 @@ target_include_directories(crate_core SYSTEM PRIVATE ${TAGLIB_INCLUDES})
 target_link_libraries(crate_core PUBLIC tag)
 
 # ── the tempo (src/tempo.*): tactus, the suite's beat detector, follows each
-#    track's beat (`crate tempo`); its miniaudio (precession's copy) decodes
-#    the files. Off, crate builds without either and measures no tempo ──
+#    track's beat (`crate tempo`); its miniaudio (tactus's copy) decodes
+#    the files. Off, crate builds without either and measures no tempo.
+#    tactus is its own repository, fetched at configure time; to build
+#    against a local copy instead: -DFETCHCONTENT_SOURCE_DIR_TACTUS=<path> ──
 option(CRATE_TEMPO "measure tempos with tactus" ON)
 if(CRATE_TEMPO)
-  add_subdirectory(../tactus tactus EXCLUDE_FROM_ALL)
+  include(FetchContent)
+  FetchContent_Declare(tactus
+    GIT_REPOSITORY https://github.com/treacherd/tactus.git
+    GIT_TAG main
+    GIT_SHALLOW TRUE
+    EXCLUDE_FROM_ALL)
+  FetchContent_MakeAvailable(tactus)
   if(NOT TARGET tactus_miniaudio)
     message(FATAL_ERROR "crate's tempo needs miniaudio: tactus did not find it (TACTUS_MINIAUDIO_DIR), "
                         "or build with -DCRATE_TEMPO=OFF")
@@ -96,11 +104,11 @@ target_link_libraries(crate PRIVATE crate_core)
 
 # ── the window (src/app.*, src/window.*): on by default; off, crate is the
 #    command alone. Its third-party code is precession's copy and the look
-#    is software/shared/look, as scenelab takes them ──
+#    is look/ (the trekk suite's shared look, copied in) ──
 option(CRATE_WINDOW "build crate's window" ON)
 if(CRATE_WINDOW)
-  set(LOOK ${CMAKE_CURRENT_SOURCE_DIR}/../shared/look)
-  set(THIRD ${CMAKE_CURRENT_SOURCE_DIR}/../precession/app/third_party)
+  set(LOOK ${CMAKE_CURRENT_SOURCE_DIR}/look)
+  set(THIRD ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)

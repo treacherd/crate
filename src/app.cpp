@@ -2,7 +2,7 @@
 #include "app.hpp"
 #include "tagwrite.hpp"
 
-#include "../../precession/core/src/trekk_root.hpp"  // exe_path
+#include "exe_path.hpp"
 
 #include <algorithm>
 #include <chrono>

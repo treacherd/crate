@@ -54,7 +54,7 @@ win="$dist/crate-windows"
 rm -rf "$win" "$dist/crate-windows.zip"
 mkdir -p "$win/fonts"
 x86_64-w64-mingw32-strip -o "$win/crate.exe" "$here/build-win/crate.exe"
-cp "$here/../precession/app/third_party/fonts/"*.ttf "$win/fonts/"
+cp "$here/third_party/fonts/"*.ttf "$win/fonts/"
 printf '%s\r\n' \
   "crate: the DJ library -- every track once, its copies folded, its moods, months and shelves as views --" \
   "and the CDJ stick built from it. It writes its catalogue (crate.json), COPIES onto a stick when you" \
