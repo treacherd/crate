@@ -1,5 +1,56 @@
 # crate
 
+A desktop tool for a DJ's music library, in C++17: every track kept once,
+a catalogue above it, and every way of browsing (mood, month, genre, tempo,
+a gig's selection) a view computed from that catalogue rather than another
+folder of copies. It takes in new purchases (fixes their tags, asks the
+mood, files the one copy), checks the library against the catalogue, measures
+each track's tempo, plays tracks, and builds the USB stick a CDJ reads from
+a chosen cross-section of the library. Mac and Windows; a window and a
+command line over the same core.
+
+## Highlights
+
+- **Identity by content.** Each file is identified by a SHA-1 of its
+  stored audio, which retagging never changes, so copies are folded into
+  one track and a rescan reads only what changed. Its own readers parse
+  ID3v1/v2.2-2.4, Vorbis comments and RIFF INFO across MP3, FLAC, WAV and
+  AIFF.
+- **Careful with the user's files.** Tags are written through TagLib by
+  copy, write, check the audio is untouched, then rename into place; a
+  rehearsal command (`crate trywrite`) runs it on copies first (380 of 380
+  library files passed). Commands that move or copy files (`intake`,
+  `stick`) only show what they would do until given `--go`.
+- **Tempo by a trained detector.** It runs
+  [tactus](https://github.com/treacherd/tactus), a real-time beat detector
+  with its own neural network, over every track in the background: 98.6%
+  within half a bpm of Beat This! (a published offline beat tracker) on 354
+  tracks, and it caught BPM tags in the library that were wrong.
+- **One codebase, two platforms.** A Dear ImGui window and a command line
+  share one core; the Windows build is cross-compiled and checked on the
+  Mac (mingw-w64). `--shot` renders the window to PNGs with no screen, and
+  tests drive the window's controls through ImGui's own key and mouse
+  events.
+- **Tested.** 12 test suites under `ctest`: tag reading and writing, the
+  catalogue, intake, name tidying, the stick, tempo, the player and the
+  window's controls.
+
+## How it was made
+
+I specified, designed, reviewed and tested crate; the code was written with
+Claude Code (AI-assisted development). It replaces an earlier organiser of
+mine written in C#. The design and its decisions are in
+[docs/plan.md](docs/plan.md), and the project's standing instructions for
+the AI are in [CLAUDE.md](CLAUDE.md); the commit history shows the work in
+order. Some sections below mention helper scripts (`tracks_data/...`) that
+live in the wider project and not in this repository.
+
+crate is one part of a larger set of home music projects (trekk): a
+sequencer (precession), a visuals and lighting program (scenelab), and
+tactus. This repository is a standalone copy of it.
+
+## Reference
+
 The DJ library as **one store of tracks and a catalogue above it**. Each track
 is kept once. Every way of browsing it is a view computed from the catalogue:
 mood, month, genre, BPM, a gig's crate. Organising never copies a file. The
@@ -22,8 +73,8 @@ store" below). **The CDJ stick is built** (2026-12-06, "The stick" below):
 copies onto a drive, by a profile.
 
 ```
-cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
-ctest --test-dir software/crate/build
+cmake -S . -B build && cmake --build build
+ctest --test-dir build
 
 crate scan ROOT [--catalogue FILE] [--report FILE] [--threads N]
 crate tempo CATALOGUE [--again] [--threads N] [--report FILE]
@@ -52,7 +103,7 @@ saves each as it comes ("tempo N of M" in the bar).
 
 ### Tempo
 
-`crate tempo` runs **tactus** (`software/tactus`, the suite's beat detector)
+`crate tempo` runs **[tactus](https://github.com/treacherd/tactus)** (the suite's beat detector)
 through each track not yet measured, as it would hear it live. tactus's
 trained network finds the kicks, which steer its beat. The tempo is the
 median of the beat it held while locked, so a stretch it lost does not pull
@@ -488,11 +539,11 @@ track and ended. Not yet heard on the laptop.
 ### Build
 
 ```
-cmake -S software/crate -B software/crate/build && cmake --build software/crate/build
+cmake -S . -B build && cmake --build build
 # Windows, cross-built on the Mac (mingw-w64, as precession's and scenelab's):
-cmake -S software/crate -B software/crate/build-win \
+cmake -S . -B build-win \
       -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake
-software/crate/tools/make_dist.sh     # both, then dist/crate.app and dist/crate-windows.zip
+tools/make_dist.sh     # both, then dist/crate.app and dist/crate-windows.zip
 ```
 
 On the Mac, `dist/crate.app` is the window to double-click (2026-12-12),
